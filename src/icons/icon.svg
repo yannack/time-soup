@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#F6EFE2"/>
+  <rect x="28" y="28" width="456" height="456" rx="74" fill="none" stroke="#1A1816" stroke-width="16"/>
+  <!-- Offset shadow soup pot -->
+  <g transform="translate(12, 12)" opacity="0.95">
+    <path d="M126 242 H386 V344 C386 388 350 416 306 416 H206 C162 416 126 388 126 344 Z" fill="#1A1816"/>
+  </g>
+  <!-- Risograph soup pot body -->
+  <path d="M126 242 H386 V344 C386 388 350 416 306 416 H206 C162 416 126 388 126 344 Z" fill="#E64833" stroke="#1A1816" stroke-width="14" stroke-linejoin="round"/>
+  <!-- Pot rim & handles -->
+  <rect x="110" y="218" width="292" height="32" rx="14" fill="#E8AE2A" stroke="#1A1816" stroke-width="14"/>
+  <path d="M110 264 H82 C68 264 60 274 60 288 C60 302 68 312 82 312 H126" fill="none" stroke="#1A1816" stroke-width="14" stroke-linecap="round"/>
+  <path d="M402 264 H430 C444 264 452 274 452 288 C452 302 444 312 430 312 H386" fill="none" stroke="#1A1816" stroke-width="14" stroke-linecap="round"/>
+  <!-- Tilted playing card peeking out of the soup pot -->
+  <g transform="rotate(-9 256 178)">
+    <rect x="196" y="102" width="124" height="122" rx="14" fill="#FFFDF8" stroke="#1A1816" stroke-width="13"/>
+    <path d="M258 128 L272 150 L258 172 L244 150 Z" fill="#2351C2"/>
+    <line x1="224" y1="194" x2="292" y2="194" stroke="#1A1816" stroke-width="10" stroke-linecap="round"/>
+  </g>
+  <!-- Steam curls -->
+  <path d="M158 184 C146 164 170 144 158 124" fill="none" stroke="#2E7D5B" stroke-width="12" stroke-linecap="round"/>
+  <path d="M356 184 C344 164 368 144 356 124" fill="none" stroke="#2351C2" stroke-width="12" stroke-linecap="round"/>
+  <!-- Stopwatch badge on pot -->
+  <circle cx="256" cy="332" r="46" fill="#F6EFE2" stroke="#1A1816" stroke-width="12"/>
+  <line x1="256" y1="332" x2="256" y2="306" stroke="#1A1816" stroke-width="11" stroke-linecap="round"/>
+  <line x1="256" y1="332" x2="278" y2="332" stroke="#E64833" stroke-width="11" stroke-linecap="round"/>
+</svg>

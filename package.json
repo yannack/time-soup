@@ -1,0 +1,11 @@
+{
+  "name": "time-soup",
+  "version": "0.1.0",
+  "description": "Offline-first bilingual FR/EN party guessing game PWA with PeerJS QR multi-phone setup and Single/Dual-phone play.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build.js"
+  },
+  "license": "AGPL-3.0-or-later"
+}
