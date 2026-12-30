@@ -32,6 +32,7 @@ import {
 import { t } from './i18n.js';
 import { createAudioController } from './audio.js';
 import { createWakeLockController } from './wakelock.js';
+import { resolveBackAction, shouldCloseModalBackdrop } from './navigation.js';
 import {
   createSyncManager,
   renderQrSvg,
@@ -988,13 +989,14 @@ function render() {
 
 // --- Settings & Confirm Modals ---
 function openSettingsModal() {
+  const wasOpen = modalRoot.innerHTML.trim().length > 0;
   const buildLabel = rootEl.getAttribute('data-build') || 'dev';
   modalRoot.innerHTML = `
-    <div class="modal-backdrop" data-action="close-modal">
-      <div class="modal-sheet" onclick="event.stopPropagation()">
+    <div class="modal-backdrop" data-action="close-modal-backdrop">
+      <div class="modal-sheet">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <h2 class="section-title" style="margin:0;">${esc(t(app.lang, 'settings'))}</h2>
-          <button class="pill-btn" data-action="close-modal">✕</button>
+          <button class="pill-btn" data-action="close-modal" aria-label="Close">✕</button>
         </div>
 
         <div class="field">
@@ -1018,12 +1020,14 @@ function openSettingsModal() {
       </div>
     </div>
   `;
+  if (!wasOpen) pushHistoryState('modal');
 }
 
 function openRemovePlayerModal(playerId, name) {
+  const wasOpen = modalRoot.innerHTML.trim().length > 0;
   modalRoot.innerHTML = `
-    <div class="modal-backdrop" data-action="close-modal">
-      <div class="modal-sheet" onclick="event.stopPropagation()">
+    <div class="modal-backdrop" data-action="close-modal-backdrop">
+      <div class="modal-sheet">
         <h2 class="section-title">${esc(t(app.lang, 'removePlayerConfirm', { name }))}</h2>
         <div class="grid-2">
           <button class="btn btn-mustard" data-action="confirm-remove-player" data-id="${esc(playerId)}" data-keep="1">${esc(t(app.lang, 'keepCards'))}</button>
@@ -1032,11 +1036,52 @@ function openRemovePlayerModal(playerId, name) {
       </div>
     </div>
   `;
+  if (!wasOpen) pushHistoryState('modal');
 }
 
 function closeModal() {
   modalRoot.innerHTML = '';
 }
+
+function pushHistoryState(tag) {
+  try {
+    window.history.pushState({ tsTag: tag }, '');
+  } catch {
+    // Ignore restricted history environments
+  }
+}
+
+function navigateToView(nextView, { push = true } = {}) {
+  const changed = app.view !== nextView;
+  app.view = nextView;
+  if (push && changed && nextView !== 'home') {
+    pushHistoryState(nextView);
+  }
+  render();
+}
+
+window.addEventListener('popstate', () => {
+  const action = resolveBackAction({
+    modalOpen: modalRoot.innerHTML.trim().length > 0,
+    hostContribOpen: app.hostContribOpen,
+    view: app.view,
+    gamePhase: app.engine ? app.engine.snapshot().phase : null
+  });
+
+  if (action.type === 'close_modal') {
+    closeModal();
+  } else if (action.type === 'close_host_contrib') {
+    app.hostContribOpen = false;
+    render();
+  } else if (action.type === 'block_active_turn') {
+    pushHistoryState('game');
+  } else if (action.type === 'set_view') {
+    stopTurnTimer();
+    wakeLock.release();
+    app.view = action.view;
+    render();
+  }
+});
 
 function startFreshSetup({ keepFromPrev = null } = {}) {
   stopTurnTimer();
@@ -1055,10 +1100,9 @@ function startFreshSetup({ keepFromPrev = null } = {}) {
   app.showQr = true;
   app.hostContribOpen = false;
   app.contribDraft = null;
-  app.view = 'setup';
   sync.startHost();
+  navigateToView('setup');
   persistHostSession();
-  render();
 }
 
 // --- Event Delegation ---
@@ -1101,6 +1145,11 @@ document.addEventListener('click', (ev) => {
     case 'close-modal':
       closeModal();
       break;
+    case 'close-modal-backdrop':
+      if (shouldCloseModalBackdrop(ev.target, btn)) {
+        closeModal();
+      }
+      break;
     case 'trigger-install':
       if (app.deferredInstallPrompt) {
         app.deferredInstallPrompt.prompt();
@@ -1119,9 +1168,8 @@ document.addEventListener('click', (ev) => {
       if (!saved) return;
       app.setup = saved.setup || createSetupState();
       app.engine = saved.engine ? restoreGameEngine(saved.engine) : null;
-      app.view = app.engine ? 'game' : (saved.view || 'setup');
       sync.startHost(saved.roomId || null);
-      render();
+      navigateToView(app.engine ? 'game' : (saved.view || 'setup'));
       break;
     }
     case 'toggle-qr':
@@ -1151,6 +1199,7 @@ document.addEventListener('click', (ev) => {
     case 'open-host-contrib':
       app.hostContribOpen = true;
       if (!app.contribDraft) app.contribDraft = makeFreshContribDraft();
+      pushHistoryState('contrib');
       render();
       break;
     case 'close-host-contrib':
@@ -1291,9 +1340,8 @@ document.addEventListener('click', (ev) => {
         autoBalanceTeams(app.setup, 2, app.lang);
       }
       relabelDefaultTeams(app.setup, app.lang);
-      app.view = 'rules';
+      navigateToView('rules');
       persistHostSession();
-      render();
       break;
     case 'back-to-setup':
       app.view = 'setup';
@@ -1365,9 +1413,8 @@ document.addEventListener('click', (ev) => {
         rounds,
         turnDurationSec: cfg.turnDurationSec
       });
-      app.view = 'game';
+      navigateToView('game');
       persistHostSession();
-      render();
       break;
     }
 
@@ -1436,10 +1483,9 @@ document.addEventListener('submit', (ev) => {
   if (ev.target.id === 'join-code-form') {
     const code = ev.target.elements.roomCode.value.trim().toLowerCase();
     if (!code) return;
-    app.view = 'guest';
     app.contribDraft = makeFreshContribDraft();
     sync.joinAsGuest(code);
-    render();
+    navigateToView('guest');
   } else if (ev.target.id === 'add-player-form') {
     const name = ev.target.elements.playerName.value.trim();
     if (!name) return;

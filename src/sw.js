@@ -13,6 +13,7 @@ const NETWORK_FIRST_URLS = [
   './js/db.js',
   './js/engine.js',
   './js/i18n.js',
+  './js/navigation.js',
   './js/rotation.js',
   './js/setup.js',
   './js/storage.js',
@@ -35,7 +36,7 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then(async (cache) => {
       await Promise.all(
         NETWORK_FIRST_URLS.map(async (url) => {
-          const resp = await fetch(new Request(url, { cache: 'reload' }));
+          const resp = await fetch(url, { cache: 'reload', credentials: 'same-origin' });
           if (resp.ok) await cache.put(url, resp);
         })
       );
@@ -62,22 +63,27 @@ async function networkFirstWithTimeout(request, timeoutMs = 2000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(request, { cache: 'no-cache', signal: controller.signal });
+    // Use request.url (string) so Firefox/Gecko never throws TypeError on mode:'navigate' Requests with custom init
+    const resp = await fetch(request.url, {
+      cache: 'no-cache',
+      credentials: 'same-origin',
+      signal: controller.signal
+    });
     clearTimeout(timer);
     if (resp && resp.ok) {
       const cache = await caches.open(CACHE_NAME);
-      cache.put(request, resp.clone()).catch(() => {});
+      cache.put(request.url, resp.clone()).catch(() => {});
     }
     return resp;
   } catch {
     clearTimeout(timer);
-    const cached = await caches.match(request, { ignoreSearch: true });
+    const cached =
+      (await caches.match(request.url, { ignoreSearch: true })) ||
+      (request.mode === 'navigate'
+        ? (await caches.match('./index.html')) || (await caches.match('./'))
+        : null);
     if (cached) return cached;
-    if (request.mode === 'navigate') {
-      const fallback = await caches.match('./index.html');
-      if (fallback) return fallback;
-    }
-    throw new Error('Offline and not cached');
+    return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   }
 }
 
@@ -95,7 +101,7 @@ self.addEventListener('fetch', (event) => {
 
   if (isStatic) {
     event.respondWith(
-      caches.match(req).then((cached) => cached || fetch(req))
+      caches.match(req.url).then((cached) => cached || fetch(req.url, { credentials: 'same-origin' }))
     );
     return;
   }
