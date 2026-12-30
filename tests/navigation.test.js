@@ -75,3 +75,68 @@ test('sw.js uses Firefox-safe fetch(request.url, ...) instead of fetch(navigateR
     'sw.js should fetch via request.url with safe init options'
   );
 });
+
+test('createHistorySync seeds baseline state on boot, pops silently on in-app close, and keeps Home at depth 0', async () => {
+  const { createHistorySync } = await import('../src/js/navigation.js');
+  const stack = [{ url: '/', state: null }];
+  let idx = 0;
+  let popEvents = [];
+  let syncCtrl = null;
+
+  const mockHistory = {
+    replaceState(state) {
+      stack[idx] = { ...stack[idx], state };
+    },
+    pushState(state) {
+      stack.splice(idx + 1);
+      stack.push({ url: '/', state });
+      idx = stack.length - 1;
+    },
+    go(delta) {
+      idx = Math.max(0, Math.min(stack.length - 1, idx + delta));
+      const res = syncCtrl.handlePopState({ state: stack[idx].state });
+      popEvents.push(res);
+    }
+  };
+
+  let backCalls = 0;
+  syncCtrl = createHistorySync({
+    historyObj: mockHistory,
+    onBack: () => {
+      backCalls++;
+      return { type: 'close_modal' };
+    }
+  });
+
+  // Boot seeds non-null baseline state at depth 0
+  syncCtrl.init();
+  assert.deepEqual(stack[0].state, { tsDepth: 0, tsTag: 'home' });
+  assert.equal(syncCtrl.getDepth(), 0);
+
+  // Opening Settings modal pushes depth 1; clicking in-app X pops silently back to depth 0 without firing onBack
+  syncCtrl.push('modal');
+  assert.equal(syncCtrl.getDepth(), 1);
+  assert.equal(idx, 1);
+
+  syncCtrl.popSilently(1);
+  assert.equal(syncCtrl.getDepth(), 0);
+  assert.equal(idx, 0);
+  assert.equal(backCalls, 0);
+  assert.equal(popEvents[0].suppressed, true);
+
+  // Navigating Home -> Setup -> Rules -> tapping Home logo pops all 2 entries back to root depth 0
+  syncCtrl.push('setup');
+  syncCtrl.push('rules');
+  assert.equal(syncCtrl.getDepth(), 2);
+  syncCtrl.resetToHome();
+  assert.equal(syncCtrl.getDepth(), 0);
+  assert.equal(idx, 0);
+  assert.equal(backCalls, 0);
+
+  // Real user Back press from Setup triggers onBack once
+  syncCtrl.push('setup');
+  idx -= 1;
+  syncCtrl.handlePopState({ state: stack[idx].state });
+  assert.equal(backCalls, 1);
+  assert.equal(syncCtrl.getDepth(), 0);
+});

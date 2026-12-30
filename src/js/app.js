@@ -32,7 +32,7 @@ import {
 import { t } from './i18n.js';
 import { createAudioController } from './audio.js';
 import { createWakeLockController } from './wakelock.js';
-import { resolveBackAction, shouldCloseModalBackdrop } from './navigation.js';
+import { resolveBackAction, shouldCloseModalBackdrop, createHistorySync } from './navigation.js';
 import {
   createSyncManager,
   renderQrSvg,
@@ -1020,7 +1020,7 @@ function openSettingsModal() {
       </div>
     </div>
   `;
-  if (!wasOpen) pushHistoryState('modal');
+  if (!wasOpen) historySync.push('modal');
 }
 
 function openRemovePlayerModal(playerId, name) {
@@ -1036,49 +1036,56 @@ function openRemovePlayerModal(playerId, name) {
       </div>
     </div>
   `;
-  if (!wasOpen) pushHistoryState('modal');
+  if (!wasOpen) historySync.push('modal');
 }
 
-function closeModal() {
+function closeModal({ popHistory = true } = {}) {
+  const wasOpen = modalRoot.innerHTML.trim().length > 0;
   modalRoot.innerHTML = '';
-}
-
-function pushHistoryState(tag) {
-  try {
-    window.history.pushState({ tsTag: tag }, '');
-  } catch {
-    // Ignore restricted history environments
+  if (wasOpen && popHistory) {
+    historySync.popSilently(1);
   }
 }
+
+const historySync = createHistorySync({
+  onBack() {
+    const action = resolveBackAction({
+      modalOpen: modalRoot.innerHTML.trim().length > 0,
+      hostContribOpen: app.hostContribOpen,
+      view: app.view,
+      gamePhase: app.engine ? app.engine.snapshot().phase : null
+    });
+
+    if (action.type === 'close_modal') {
+      closeModal({ popHistory: false });
+    } else if (action.type === 'close_host_contrib') {
+      app.hostContribOpen = false;
+      render();
+    } else if (action.type === 'set_view') {
+      stopTurnTimer();
+      wakeLock.release();
+      app.view = action.view;
+      render();
+    }
+    return action;
+  }
+});
 
 function navigateToView(nextView, { push = true } = {}) {
   const changed = app.view !== nextView;
   app.view = nextView;
   if (push && changed && nextView !== 'home') {
-    pushHistoryState(nextView);
+    historySync.push(nextView);
   }
   render();
 }
 
-window.addEventListener('popstate', () => {
-  const action = resolveBackAction({
-    modalOpen: modalRoot.innerHTML.trim().length > 0,
-    hostContribOpen: app.hostContribOpen,
-    view: app.view,
-    gamePhase: app.engine ? app.engine.snapshot().phase : null
-  });
+window.addEventListener('popstate', (ev) => {
+  historySync.handlePopState(ev);
+});
 
-  if (action.type === 'close_modal') {
-    closeModal();
-  } else if (action.type === 'close_host_contrib') {
-    app.hostContribOpen = false;
-    render();
-  } else if (action.type === 'block_active_turn') {
-    pushHistoryState('game');
-  } else if (action.type === 'set_view') {
-    stopTurnTimer();
-    wakeLock.release();
-    app.view = action.view;
+window.addEventListener('pageshow', (ev) => {
+  if (ev.persisted || !rootEl.hasChildNodes()) {
     render();
   }
 });
@@ -1118,7 +1125,9 @@ document.addEventListener('click', (ev) => {
       if (app.view === 'game' && app.engine?.snapshot().phase === 'turn_active') return;
       stopTurnTimer();
       wakeLock.release();
+      app.hostContribOpen = false;
       app.view = 'home';
+      historySync.resetToHome();
       render();
       break;
     case 'toggle-lang':
@@ -1197,13 +1206,18 @@ document.addEventListener('click', (ev) => {
       break;
     }
     case 'open-host-contrib':
-      app.hostContribOpen = true;
+      if (!app.hostContribOpen) {
+        app.hostContribOpen = true;
+        historySync.push('contrib');
+      }
       if (!app.contribDraft) app.contribDraft = makeFreshContribDraft();
-      pushHistoryState('contrib');
       render();
       break;
     case 'close-host-contrib':
-      app.hostContribOpen = false;
+      if (app.hostContribOpen) {
+        app.hostContribOpen = false;
+        historySync.popSilently(1);
+      }
       render();
       break;
     case 'contrib-deal': {
@@ -1345,6 +1359,7 @@ document.addEventListener('click', (ev) => {
       break;
     case 'back-to-setup':
       app.view = 'setup';
+      historySync.popSilently(1);
       render();
       break;
     case 'set-team-count':
@@ -1568,6 +1583,7 @@ function registerPwa() {
 
 // --- Bootstrap ---
 async function boot() {
+  historySync.init();
   registerPwa();
   try {
     const resp = await fetch('./data/names.json');
