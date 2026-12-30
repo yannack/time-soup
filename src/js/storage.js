@@ -2,6 +2,7 @@ export const STORAGE_PREFIX = 'time-soup:';
 
 const SESSION_KEY = `${STORAGE_PREFIX}session`;
 const PREFS_KEY = `${STORAGE_PREFIX}prefs`;
+const LAST_PLAYERS_KEY = `${STORAGE_PREFIX}lastPlayers`;
 
 function getDefaultStorage() {
   try {
@@ -58,4 +59,16 @@ export function savePreferences(prefs, storage) {
 
 export function loadPreferences(storage) {
   return safeReadJson(PREFS_KEY, storage);
+}
+
+export function saveLastPlayers(names, storage) {
+  const cleaned = Array.isArray(names)
+    ? names.map((n) => String(n || '').trim()).filter(Boolean)
+    : [];
+  return safeWriteJson(LAST_PLAYERS_KEY, cleaned, storage);
+}
+
+export function loadLastPlayers(storage) {
+  const data = safeReadJson(LAST_PLAYERS_KEY, storage);
+  return Array.isArray(data) ? data.filter((n) => typeof n === 'string' && n.trim()) : [];
 }

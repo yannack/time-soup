@@ -1,7 +1,6 @@
 /**
- * Time Soup — PeerJS WebRTC Multi-Phone Sync Manager
- * Reuses quizz-buddy's proven PeerJS + Metered.ca STUN/TURN pattern for zero-backend
- * QR code room joining, multi-phone name contribution, and Dual-Phone Prompter/Referee sync.
+ * Time Soup — PeerJS WebRTC Setup Sync Manager
+ * Zero-backend QR code room joining for multi-phone name contributions during Setup.
  */
 
 const METERED_ICE_SERVERS = [
@@ -55,33 +54,19 @@ export function getJoinCodeFromUrl() {
   }
 }
 
-export function createSyncManager({ onStatus, onHostMessage, onGuestMessage, onPairedChanged }) {
+export function createSyncManager({ onStatus, onHostMessage, onGuestMessage }) {
   let peer = null;
   let roomId = null;
   let isHost = false;
 
-  // Host connections
-  const guestConns = new Map(); // connId -> { conn, role: 'contributor' | 'companion' }
-  let companionConnId = null;
-
-  // Guest connection
+  const guestConns = new Map();
   let hostConn = null;
   let guestTargetRoom = null;
   let reconnectTimer = null;
   let destroyed = false;
 
   function emitStatus(status, detail = '') {
-    if (onStatus) onStatus({ status, detail, roomId, isHost, companionConnected: Boolean(getCompanionConn()) });
-  }
-
-  function getCompanionConn() {
-    if (!companionConnId) return null;
-    const rec = guestConns.get(companionConnId);
-    return rec && rec.conn && rec.conn.open ? rec.conn : null;
-  }
-
-  function notifyPaired() {
-    if (onPairedChanged) onPairedChanged(Boolean(getCompanionConn()));
+    if (onStatus) onStatus({ status, detail, roomId, isHost });
   }
 
   function startHost(existingRoomId = null) {
@@ -124,7 +109,6 @@ export function createSyncManager({ onStatus, onHostMessage, onGuestMessage, onP
       });
 
       peer.on('error', (err) => {
-        // If room ID taken (e.g. fast refresh), retry with a fresh ID
         if (err?.type === 'unavailable-id' && !existingRoomId) {
           roomId = randomRoomCode();
           startHost(roomId);
@@ -141,55 +125,33 @@ export function createSyncManager({ onStatus, onHostMessage, onGuestMessage, onP
 
   function handleIncomingGuest(conn) {
     const connId = conn.connectionId || `c-${Date.now()}-${Math.random()}`;
-    guestConns.set(connId, { conn, role: 'contributor' });
+    guestConns.set(connId, conn);
 
     conn.on('open', () => {
-      if (onHostMessage) {
-        onHostMessage({ type: '__GUEST_OPEN__', connId });
-      }
+      if (onHostMessage) onHostMessage({ type: '__GUEST_OPEN__', connId });
     });
 
     conn.on('data', (msg) => {
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'CLAIM_COMPANION') {
-        // Demote previous companion if different
-        if (companionConnId && companionConnId !== connId) {
-          const prev = guestConns.get(companionConnId);
-          if (prev) prev.role = 'contributor';
-        }
-        const cur = guestConns.get(connId);
-        if (cur) cur.role = 'companion';
-        companionConnId = connId;
-        notifyPaired();
-      }
-      if (onHostMessage) {
+      if (msg && typeof msg === 'object' && onHostMessage) {
         onHostMessage({ ...msg, connId });
       }
     });
 
     conn.on('close', () => {
       guestConns.delete(connId);
-      if (companionConnId === connId) {
-        companionConnId = null;
-        notifyPaired();
-      }
       emitStatus('ready');
     });
 
     conn.on('error', () => {
       guestConns.delete(connId);
-      if (companionConnId === connId) {
-        companionConnId = null;
-        notifyPaired();
-      }
     });
   }
 
   function sendToGuest(connId, payload) {
-    const rec = guestConns.get(connId);
-    if (rec && rec.conn && rec.conn.open) {
+    const conn = guestConns.get(connId);
+    if (conn && conn.open) {
       try {
-        rec.conn.send(payload);
+        conn.send(payload);
         return true;
       } catch {
         return false;
@@ -199,19 +161,7 @@ export function createSyncManager({ onStatus, onHostMessage, onGuestMessage, onP
   }
 
   function broadcastToContributors(payload) {
-    for (const { conn, role } of guestConns.values()) {
-      if (role === 'contributor' && conn && conn.open) {
-        try {
-          conn.send(payload);
-        } catch {
-          // Ignore send errors
-        }
-      }
-    }
-  }
-
-  function broadcastToAllGuests(payload) {
-    for (const { conn } of guestConns.values()) {
+    for (const conn of guestConns.values()) {
       if (conn && conn.open) {
         try {
           conn.send(payload);
@@ -219,17 +169,6 @@ export function createSyncManager({ onStatus, onHostMessage, onGuestMessage, onP
           // Ignore
         }
       }
-    }
-  }
-
-  function sendToCompanion(payload) {
-    const conn = getCompanionConn();
-    if (!conn) return false;
-    try {
-      conn.send(payload);
-      return true;
-    } catch {
-      return false;
     }
   }
 
@@ -253,14 +192,10 @@ export function createSyncManager({ onStatus, onHostMessage, onGuestMessage, onP
         config: { iceServers: METERED_ICE_SERVERS }
       });
 
-      peer.on('open', () => {
-        connectToHost();
-      });
-
+      peer.on('open', () => connectToHost());
       peer.on('disconnected', () => {
         if (!destroyed) scheduleReconnect();
       });
-
       peer.on('error', (err) => {
         emitStatus('error', err?.type || String(err));
         if (!destroyed) scheduleReconnect();
@@ -330,7 +265,6 @@ export function createSyncManager({ onStatus, onHostMessage, onGuestMessage, onP
     destroyed = true;
     clearTimeout(reconnectTimer);
     guestConns.clear();
-    companionConnId = null;
     hostConn = null;
     if (peer) {
       try {
@@ -347,10 +281,7 @@ export function createSyncManager({ onStatus, onHostMessage, onGuestMessage, onP
     joinAsGuest,
     sendToGuest,
     broadcastToContributors,
-    broadcastToAllGuests,
-    sendToCompanion,
     sendToHost,
-    isCompanionConnected: () => Boolean(getCompanionConn()),
     getRoomId: () => roomId,
     isHost: () => isHost,
     cleanup

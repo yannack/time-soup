@@ -523,6 +523,86 @@ select:focus-visible {
   box-shadow: var(--shadow-sm);
 }
 
+.team-bucket.starter {
+  background: #FFF7DC;
+  box-shadow: 3px 3px 0 var(--mustard), 5px 5px 0 var(--ink);
+}
+
+.starter-pill {
+  padding: 2px 7px;
+  border: 1.8px solid var(--ink);
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  background: var(--paper-card);
+  color: var(--ink-muted);
+}
+
+.starter-pill.active {
+  background: var(--mustard);
+  color: var(--ink);
+}
+
+.pot-counter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  padding: 6px 8px;
+  background: var(--paper);
+  border: var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.pot-counter-num {
+  font-family: var(--font-serif);
+  font-weight: 900;
+  font-size: 1.45rem;
+  line-height: 1;
+  color: var(--cobalt);
+  font-variant-numeric: tabular-nums;
+}
+
+.pot-counter-lbl {
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.setup-banner-title {
+  font-family: var(--font-serif);
+  font-weight: 800;
+  font-size: 1.08rem;
+  letter-spacing: -0.01em;
+}
+
+.audience-help-box {
+  margin-top: 4px;
+  padding: 7px 10px;
+  background: var(--paper);
+  border: 1.5px dashed rgba(26, 24, 22, 0.45);
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
 .team-bucket-header {
   display: flex;
   align-items: center;

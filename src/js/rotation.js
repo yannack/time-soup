@@ -23,7 +23,7 @@ function buildRingCycle(players) {
   return cycle;
 }
 
-export function createTurnScheduler({ mode = 'teams', teams = [], players = [] }) {
+export function createTurnScheduler({ mode = 'teams', teams = [], players = [], startingTeamId = null }) {
   const playerMap = new Map(players.map((p) => [p.id, p.name]));
 
   if (mode === 'ring') {
@@ -67,7 +67,8 @@ export function createTurnScheduler({ mode = 'teams', teams = [], players = [] }
     name: t.name,
     playerIds: t.playerIds.slice()
   }));
-  let teamCursor = 0;
+  const startIdx = startingTeamId ? teamList.findIndex((t) => t.id === startingTeamId) : 0;
+  let teamCursor = startIdx >= 0 ? startIdx : 0;
   const actorCursors = teamList.map(() => 0);
 
   return {
@@ -103,13 +104,11 @@ export function createTurnScheduler({ mode = 'teams', teams = [], players = [] }
 }
 
 export function restoreTurnScheduler(snapshot) {
-  const sched = createTurnScheduler({
-    mode: snapshot.mode,
-    teams: snapshot.teams || [],
-    players: snapshot.players || []
-  });
-
   if (snapshot.mode === 'ring') {
+    const sched = createTurnScheduler({
+      mode: 'ring',
+      players: snapshot.players || []
+    });
     const steps = snapshot.cursor || 0;
     for (let i = 0; i < steps; i++) {
       sched.advance();
@@ -117,7 +116,6 @@ export function restoreTurnScheduler(snapshot) {
     return sched;
   }
 
-  // Rehydrate exact teamCursor & actorCursors cleanly
   const playerMap = new Map((snapshot.players || []).map((p) => [p.id, p.name]));
   const teamList = (snapshot.teams || []).map((t) => ({
     id: t.id,

@@ -4,7 +4,10 @@ const DEFAULT_ROUNDS = [
   { id: 'r3', key: 'mime', points: 3, allowPass: true }
 ];
 
-const DEFAULT_TEAM_NAMES = ['Vermilion', 'Cobalt', 'Mustard', 'Sage', 'Plum', 'Ochre'];
+export const TEAM_COLOR_NAMES = Object.freeze({
+  en: ['Red', 'Blue', 'Yellow', 'Green', 'Purple', 'Orange'],
+  fr: ['Rouge', 'Bleu', 'Jaune', 'Vert', 'Violet', 'Orange']
+});
 
 function shuffleWithRng(items, rng = Math.random) {
   const arr = items.slice();
@@ -27,7 +30,6 @@ export function createSetupState(config = {}) {
     bowlCap: null,
     turnDurationSec: 30,
     allowPassInRound1: false,
-    playMode: 'single',
     mode: 'teams',
     round4Mode: 'off',
     round4Points: 4,
@@ -41,9 +43,45 @@ export function createSetupState(config = {}) {
     batches: {},
     dbTopUps: [],
     teams: [],
+    startingTeamId: null,
     nextPlayerSeq: 1,
     nextCardSeq: 1
   };
+}
+
+export function createNextGameSetup(prevSetup) {
+  const prevConfig = prevSetup?.config || {};
+  const next = createSetupState({
+    ...prevConfig,
+    rounds: Array.isArray(prevConfig.rounds)
+      ? prevConfig.rounds.map((r) => ({ ...r }))
+      : DEFAULT_ROUNDS.map((r) => ({ ...r }))
+  });
+
+  const oldToNewId = new Map();
+  for (const p of prevSetup?.players || []) {
+    const created = findOrCreatePlayer(next, p.name);
+    if (created) oldToNewId.set(p.id, created.id);
+  }
+
+  if (Array.isArray(prevSetup?.teams) && prevSetup.teams.length >= 2) {
+    const mappedTeams = prevSetup.teams
+      .map((t) => ({
+        id: t.id,
+        name: t.name,
+        colorIndex: t.colorIndex,
+        playerIds: (t.playerIds || []).map((pid) => oldToNewId.get(pid)).filter(Boolean)
+      }))
+      .filter((t) => t.playerIds.length > 0);
+    if (mappedTeams.length >= 2) {
+      next.teams = mappedTeams;
+      next.startingTeamId = mappedTeams.some((t) => t.id === prevSetup.startingTeamId)
+        ? prevSetup.startingTeamId
+        : mappedTeams[0].id;
+    }
+  }
+
+  return next;
 }
 
 function normalizeCard(state, rawCard, contributorId) {
@@ -205,11 +243,15 @@ export function removePlayer(state, playerId, { keepCards = true } = {}) {
   return true;
 }
 
-export function autoBalanceTeams(state, teamCount = 2, teamNames = DEFAULT_TEAM_NAMES) {
+export function autoBalanceTeams(state, teamCount = 2, langOrNames = 'en') {
+  const palette = Array.isArray(langOrNames)
+    ? langOrNames
+    : TEAM_COLOR_NAMES[langOrNames === 'fr' ? 'fr' : 'en'];
   const count = Math.max(2, Math.min(teamCount, Math.max(2, state.players.length)));
   const teams = Array.from({ length: count }, (_, i) => ({
     id: `t-${i + 1}`,
-    name: teamNames[i] || `Team ${i + 1}`,
+    name: palette[i] || `Team ${i + 1}`,
+    colorIndex: i,
     playerIds: []
   }));
 
@@ -218,7 +260,21 @@ export function autoBalanceTeams(state, teamCount = 2, teamNames = DEFAULT_TEAM_
   });
 
   state.teams = teams;
+  if (!teams.some((t) => t.id === state.startingTeamId)) {
+    state.startingTeamId = teams[0]?.id || null;
+  }
   return teams;
+}
+
+export function relabelDefaultTeams(state, lang) {
+  const palette = TEAM_COLOR_NAMES[lang === 'fr' ? 'fr' : 'en'];
+  const allDefaults = new Set([...TEAM_COLOR_NAMES.en, ...TEAM_COLOR_NAMES.fr]);
+  for (let i = 0; i < (state.teams || []).length; i++) {
+    const team = state.teams[i];
+    if (allDefaults.has(team.name) && palette[team.colorIndex ?? i]) {
+      team.name = palette[team.colorIndex ?? i];
+    }
+  }
 }
 
 export function assignTeams(state, teams) {
@@ -241,11 +297,15 @@ export function assignTeams(state, teams) {
     normalized.push({
       id: team.id,
       name: String(team.name || team.id).trim(),
+      colorIndex: team.colorIndex,
       playerIds: team.playerIds.slice()
     });
   }
 
   state.teams = normalized;
+  if (!normalized.some((t) => t.id === state.startingTeamId)) {
+    state.startingTeamId = normalized[0]?.id || null;
+  }
   return { ok: true, teams: normalized };
 }
 

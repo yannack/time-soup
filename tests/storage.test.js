@@ -7,7 +7,9 @@ import {
   loadSessionState,
   clearSessionState,
   savePreferences,
-  loadPreferences
+  loadPreferences,
+  saveLastPlayers,
+  loadLastPlayers
 } from '../src/js/storage.js';
 
 function createMemoryStorage() {
@@ -44,4 +46,14 @@ test('storage handles corrupt JSON gracefully without throwing', () => {
   const store = createMemoryStorage();
   store.setItem(`${STORAGE_PREFIX}session`, '{broken-json');
   assert.equal(loadSessionState(store), null);
+});
+
+test('storage preserves last player names across games and survives clearSessionState()', () => {
+  const store = createMemoryStorage();
+  saveLastPlayers(['Alice', 'Bob', 'Clara'], store);
+  saveSessionState({ view: 'game' }, store);
+
+  clearSessionState(store);
+  assert.equal(loadSessionState(store), null);
+  assert.deepEqual(loadLastPlayers(store), ['Alice', 'Bob', 'Clara']);
 });

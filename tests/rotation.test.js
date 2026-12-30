@@ -89,3 +89,23 @@ test('Team mode cycles teams and rotates actors independently within uneven team
   }
   assert.deepEqual(nextTwo, ['t1:C', 't2:D']);
 });
+
+test('Team mode supports picking which team starts first via startingTeamId and preserves it across serialize/restore', () => {
+  const teams = [
+    { id: 't1', name: 'Rouge', playerIds: ['A', 'B'] },
+    { id: 't2', name: 'Bleu', playerIds: ['C', 'D'] },
+    { id: 't3', name: 'Jaune', playerIds: ['E'] }
+  ];
+  const sched = createTurnScheduler({ mode: 'teams', teams, players: FIVE_PLAYERS, startingTeamId: 't2' });
+
+  const turns = [];
+  for (let i = 0; i < 4; i++) {
+    const t = sched.current();
+    turns.push(`${t.teamId}:${t.actorId}`);
+    sched.advance();
+  }
+  assert.deepEqual(turns, ['t2:C', 't3:E', 't1:A', 't2:D']);
+
+  const restored = restoreTurnScheduler(sched.serialize());
+  assert.equal(restored.current().teamId, 't3');
+});

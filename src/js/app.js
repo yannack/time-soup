@@ -8,6 +8,7 @@ import {
 } from './db.js';
 import {
   createSetupState,
+  createNextGameSetup,
   submitContributionBatch,
   addHostDbTopUp,
   getBlindRosterSummary,
@@ -15,7 +16,7 @@ import {
   renamePlayer,
   removePlayer,
   autoBalanceTeams,
-  assignTeams,
+  relabelDefaultTeams,
   finalizeBowl
 } from './setup.js';
 import { createGameEngine, restoreGameEngine } from './engine.js';
@@ -24,7 +25,9 @@ import {
   loadSessionState,
   clearSessionState,
   savePreferences,
-  loadPreferences
+  loadPreferences,
+  saveLastPlayers,
+  loadLastPlayers
 } from './storage.js';
 import { t } from './i18n.js';
 import { createAudioController } from './audio.js';
@@ -42,7 +45,7 @@ const ICONS = {
   pot: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-5Z"/><path d="M2 11h20"/><path d="M8 7c0-1.5 1-2 1-3.5"/><path d="M12 7c0-1.5 1-2 1-3.5"/><path d="M16 7c0-1.5 1-2 1-3.5"/></svg>`,
   soundOn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/></svg>`,
   soundOff: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>`,
-  gear: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
+  gear: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
   qr: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg>`,
   diamond: `<svg viewBox="0 0 20 20" fill="currentColor"><path d="M10 2 L16 10 L10 18 L4 10 Z"/></svg>`,
   ornament: `<svg viewBox="0 0 100 10" fill="none" stroke="currentColor" stroke-width="1.6"><line x1="2" y1="5" x2="40" y2="5"/><path d="M44 5 L50 1.5 L56 5 L50 8.5 Z" fill="currentColor"/><line x1="60" y1="5" x2="98" y2="5"/></svg>`
@@ -87,8 +90,7 @@ function statusLabel(lang, status) {
     case 'got_it': return t(lang, 'statusGotIt');
     case 'passed': return t(lang, 'statusPassed');
     case 'foul': return t(lang, 'statusFoul');
-    case 'timeout': return t(lang, 'statusTimeout');
-    default: return t(lang, 'statusPending');
+    default: return t(lang, 'statusTimeout');
   }
 }
 
@@ -106,18 +108,13 @@ const app = {
   hostContribOpen: false,
   contribDraft: null,
   syncStatus: 'idle',
-  companionConnected: false,
   // Timer
   turnEndsAt: null,
   timerInterval: null,
   lastTickSec: null,
-  // Guest state
+  // Guest contributor state
   guestRoomConfig: null,
   guestTotalCards: 0,
-  guestMode: 'contribute', // 'contribute' | 'companion'
-  guestViewPayload: null,
-  guestRole: null, // 'actor' | 'referee'
-  guestTurnEndsAt: null,
   // PWA update & install
   deferredInstallPrompt: null,
   pendingUpdateReload: false
@@ -140,6 +137,9 @@ function showToast(msg) {
 
 function persistHostSession() {
   if (app.view === 'guest') return;
+  if (app.setup.players.length > 0) {
+    saveLastPlayers(app.setup.players.map((p) => p.name));
+  }
   saveSessionState({
     view: app.view,
     roomId: sync.getRoomId(),
@@ -158,19 +158,10 @@ function makeFreshContribDraft(playerName = '') {
   };
 }
 
-// --- Sync Manager ---
+// --- Sync Manager (Setup Multi-Phone QR Contribution) ---
 const sync = createSyncManager({
-  onStatus({ status, companionConnected }) {
+  onStatus({ status }) {
     app.syncStatus = status;
-    app.companionConnected = companionConnected;
-    render();
-  },
-  onPairedChanged(connected) {
-    app.companionConnected = connected;
-    if (connected) {
-      showToast(t(app.lang, 'secondPhoneConnected'));
-      pushGameViewsToCompanion();
-    }
     render();
   },
   onHostMessage(msg) {
@@ -192,8 +183,7 @@ function buildRoomConfigForGuests() {
       difficulty: app.setup.config.difficulty,
       showHint: app.setup.config.showHint
     },
-    totalCards: summary.totalCards,
-    gameActive: Boolean(app.engine)
+    totalCards: summary.totalCards
   };
 }
 
@@ -223,129 +213,11 @@ function handleHostSyncMessage(msg) {
       }
       break;
     }
-    case 'CLAIM_COMPANION':
-      sync.sendToGuest(msg.connId, {
-        type: 'COMPANION_CLAIMED',
-        gameActive: Boolean(app.engine)
-      });
-      if (app.engine) {
-        pushGameViewsToCompanion();
-      }
-      render();
-      break;
-    case 'COMPANION_ACTION':
-      handleCompanionAction(msg.action, msg.payload || {});
-      break;
   }
-}
-
-function handleCompanionAction(action, payload) {
-  if (!app.engine) return;
-  const snap = app.engine.snapshot();
-  const companionIsActor = !snap.rolesSwapped;
-
-  if (action === 'START_TURN') {
-    startTurnOnHost();
-    return;
-  }
-  if (action === 'SWAP_ROLES') {
-    if (app.engine.swapDualRoles().ok) {
-      persistHostSession();
-      pushGameViewsToCompanion();
-      render();
-    }
-    return;
-  }
-  if (action === 'ACTOR_NEXT_CARD' && companionIsActor) {
-    if (app.engine.actorNextCard().ok) {
-      audio.playTap();
-      checkAutoRecapTimerStop();
-      persistHostSession();
-      pushGameViewsToCompanion();
-      render();
-    }
-    return;
-  }
-  if (action === 'REF_JUDGE' && !companionIsActor) {
-    if (app.engine.refereeJudge(payload.outcome).ok) {
-      payload.outcome === 'got_it' ? audio.playGotIt() : audio.playPass();
-      checkAutoRecapTimerStop();
-      persistHostSession();
-      pushGameViewsToCompanion();
-      render();
-    }
-    return;
-  }
-  if (action === 'REF_FOUL' && !companionIsActor) {
-    if (app.engine.refereeFoul().ok) {
-      stopTurnTimer();
-      audio.playFoul();
-      persistHostSession();
-      pushGameViewsToCompanion();
-      render();
-    }
-    return;
-  }
-  if (action === 'REF_FIX_PREV' && !companionIsActor) {
-    if (app.engine.refereeFixPrevious(payload.outcome).ok) {
-      audio.playTap();
-      persistHostSession();
-      pushGameViewsToCompanion();
-      render();
-    }
-    return;
-  }
-  if (action === 'RECAP_TOGGLE' && companionIsActor) {
-    if (app.engine.recapToggleCard(payload.entryIndex, payload.desiredStatus).ok) {
-      audio.playTap();
-      persistHostSession();
-      pushGameViewsToCompanion();
-      render();
-    }
-    return;
-  }
-  if (action === 'REF_RESOLVE_APPROVAL' && !companionIsActor) {
-    if (app.engine.refereeResolveApproval(payload.entryIndex, payload.approved).ok) {
-      payload.approved ? audio.playGotIt() : audio.playPass();
-      persistHostSession();
-      pushGameViewsToCompanion();
-      render();
-    }
-    return;
-  }
-  if (action === 'CONFIRM_RECAP') {
-    const res = app.engine.confirmTurnRecap();
-    if (res.ok) {
-      if (res.phase === 'round_complete' || res.phase === 'game_over') audio.playFanfare();
-      persistHostSession();
-      pushGameViewsToCompanion();
-      render();
-    }
-  }
-}
-
-function pushGameViewsToCompanion() {
-  if (!app.engine || !sync.isCompanionConnected()) return;
-  const snap = app.engine.snapshot();
-  const companionRole = snap.rolesSwapped ? 'referee' : 'actor';
-  const viewData = companionRole === 'actor' ? app.engine.getActorView() : app.engine.getRefereeView();
-  sync.sendToCompanion({
-    type: 'GAME_STATE',
-    role: companionRole,
-    audience: app.setup.config.audience,
-    showHint: app.setup.config.showHint,
-    turnEndsAt: app.turnEndsAt,
-    view: viewData
-  });
 }
 
 function handleGuestSyncMessage(msg) {
   switch (msg.type) {
-    case '__HOST_OPEN__':
-      if (app.guestMode === 'companion') {
-        sync.sendToHost({ type: 'CLAIM_COMPANION' });
-      }
-      break;
     case 'ROOM_CONFIG':
       app.guestRoomConfig = msg.config;
       app.guestTotalCards = msg.totalCards || 0;
@@ -357,25 +229,6 @@ function handleGuestSyncMessage(msg) {
         app.contribDraft.submitted = true;
         app.guestTotalCards = msg.totalCards || app.guestTotalCards;
         showToast(t(app.lang, 'submittedThanks'));
-      }
-      render();
-      break;
-    case 'COMPANION_CLAIMED':
-      app.guestMode = 'companion';
-      showToast(t(app.lang, 'secondPhoneConnected'));
-      render();
-      break;
-    case 'GAME_STATE':
-      app.guestMode = 'companion';
-      app.guestRole = msg.role;
-      app.guestViewPayload = msg;
-      app.guestTurnEndsAt = msg.turnEndsAt || null;
-      if (msg.view?.phase === 'turn_active' && app.guestTurnEndsAt) {
-        wakeLock.acquire();
-        ensureGuestTimerLoop();
-      } else {
-        wakeLock.release();
-        stopTurnTimer();
       }
       render();
       break;
@@ -412,7 +265,6 @@ function startTurnOnHost() {
   app.turnEndsAt = Date.now() + durationMs;
   app.lastTickSec = null;
   persistHostSession();
-  pushGameViewsToCompanion();
   render();
 
   clearInterval(app.timerInterval);
@@ -436,26 +288,8 @@ function startTurnOnHost() {
       audio.playBuzzer();
       app.engine.timeExpired();
       persistHostSession();
-      pushGameViewsToCompanion();
       render();
       checkPendingSwReload();
-    }
-  }, 100);
-}
-
-function ensureGuestTimerLoop() {
-  clearInterval(app.timerInterval);
-  const totalMs = (app.guestViewPayload?.view?.turnDurationSec || 30) * 1000;
-  app.timerInterval = setInterval(() => {
-    if (!app.guestTurnEndsAt) {
-      stopTurnTimer();
-      return;
-    }
-    const remainingMs = Math.max(0, app.guestTurnEndsAt - Date.now());
-    updateLiveTimerDom(remainingMs, totalMs);
-    if (remainingMs <= 0) {
-      clearInterval(app.timerInterval);
-      app.timerInterval = null;
     }
   }, 100);
 }
@@ -474,9 +308,7 @@ function updateLiveTimerDom(remainingMs, totalMs) {
 }
 
 function checkPendingSwReload() {
-  const isActiveTurn =
-    (app.engine && app.engine.snapshot().phase === 'turn_active') ||
-    (app.guestViewPayload?.view?.phase === 'turn_active');
+  const isActiveTurn = Boolean(app.engine && app.engine.snapshot().phase === 'turn_active');
   if (app.pendingUpdateReload && !isActiveTurn) {
     window.location.reload();
   }
@@ -643,6 +475,9 @@ function renderContributorPanel({ isHostSheet = false }) {
 function renderSetup() {
   const cfg = app.setup.config;
   const summary = getBlindRosterSummary(app.setup);
+  const effectiveBowlCount = cfg.bowlCap && cfg.bowlCap > 0
+    ? Math.min(summary.totalCards, cfg.bowlCap)
+    : summary.totalCards;
   const matchingDbCount = filterEntries(app.dbEntries, {
     audience: cfg.audience,
     age: cfg.age,
@@ -651,13 +486,30 @@ function renderSetup() {
   const roomId = sync.getRoomId();
   const joinUrl = roomId ? getJoinUrl(roomId) : '';
 
+  const audienceHelpKey =
+    cfg.audience === 'fr'
+      ? 'audienceHelpFr'
+      : cfg.audience === 'us'
+        ? 'audienceHelpUs'
+        : cfg.audience === 'shared'
+          ? 'audienceHelpShared'
+          : 'audienceHelpMixed';
+
   return `
     ${renderTopbar()}
     <main class="screen">
-      <div class="panel" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <div>
-          <h2 class="section-title" style="margin:0;">${esc(t(app.lang, 'setupTitle'))}</h2>
-          <p class="section-sub">${esc(t(app.lang, 'cardsInPot', { count: summary.totalCards }))}</p>
+      <div class="panel" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div class="pot-counter">
+            <span class="pot-counter-num">${summary.totalCards}</span>
+            <span class="pot-counter-lbl">${esc(t(app.lang, 'inPotShort'))}</span>
+          </div>
+          <div>
+            <h2 class="section-title" style="margin:0;">${esc(t(app.lang, 'setupTitle'))}</h2>
+            <p class="section-sub">
+              ${esc(t(app.lang, 'cardsInPot', { count: summary.totalCards }))}${cfg.bowlCap && cfg.bowlCap > 0 ? ` · ${esc(t(app.lang, 'cappedAt', { cap: cfg.bowlCap }))}` : ''}
+            </p>
+          </div>
         </div>
         <button class="btn btn-sm btn-mustard" data-action="toggle-qr">
           ${ICONS.qr}
@@ -667,6 +519,7 @@ function renderSetup() {
 
       ${app.showQr && roomId ? `
         <div class="qr-wrap">
+          <div class="setup-banner-title">${esc(t(app.lang, 'qrBannerTitle'))}</div>
           <p class="section-sub">${esc(t(app.lang, 'scanToJoin'))}</p>
           <div class="qr-svg">${renderQrSvg(joinUrl)}</div>
           <span class="room-code-chip">${esc(roomId)}</span>
@@ -675,13 +528,28 @@ function renderSetup() {
       ` : ''}
 
       ${app.hostContribOpen ? renderContributorPanel({ isHostSheet: true }) : `
-        <div class="grid-2">
-          <button class="btn btn-cobalt" data-action="open-host-contrib">${esc(t(app.lang, 'contributeHere'))}</button>
-          <button class="btn btn-mustard" data-action="host-top-up" data-count="10" ${matchingDbCount === 0 ? 'disabled' : ''}>+10 DB</button>
+        <div class="panel" style="display:flex;flex-direction:column;gap:8px;">
+          <div>
+            <div class="setup-banner-title">${esc(t(app.lang, 'contributeBannerTitle'))}</div>
+            <p class="small-note" style="margin:2px 0 0;">${esc(t(app.lang, 'contributeBannerSubtitle'))}</p>
+          </div>
+          <button class="btn btn-cobalt btn-block" data-action="open-host-contrib">${esc(t(app.lang, 'contributeHere'))}</button>
         </div>
       `}
 
       <div class="panel">
+        <div class="setup-banner-title" style="margin-bottom:2px;">${esc(t(app.lang, 'autoFillTitle'))}</div>
+        <p class="small-note" style="margin:0 0 10px;">${esc(t(app.lang, 'autoFillSubtitle'))}</p>
+
+        <div class="grid-4" style="margin-bottom:12px;">
+          <button class="btn btn-sm btn-mustard" data-action="host-top-up" data-count="5" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 5 }))}</button>
+          <button class="btn btn-sm btn-mustard" data-action="host-top-up" data-count="10" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 10 }))}</button>
+          <button class="btn btn-sm" data-action="host-top-up" data-count="20" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 20 }))}</button>
+          <button class="btn btn-sm" data-action="host-top-up" data-count="40" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 40 }))}</button>
+        </div>
+
+        <div class="divider" style="margin-bottom:10px;"></div>
+
         <div class="field">
           <span class="field-label">${esc(t(app.lang, 'audienceLabel'))} (${matchingDbCount})</span>
           <div class="segmented">
@@ -691,6 +559,7 @@ function renderSetup() {
               </button>
             `).join('')}
           </div>
+          <div class="audience-help-box">${esc(t(app.lang, audienceHelpKey))}</div>
         </div>
 
         <div class="field">
@@ -730,18 +599,15 @@ function renderSetup() {
           <span style="font-weight:700;font-size:0.9rem;">${esc(t(app.lang, 'showHints'))}</span>
           <input type="checkbox" ${cfg.showHint ? 'checked' : ''} data-check-cfg="showHint">
         </label>
-
-        <div class="grid-3" style="margin-top:6px;">
-          <button class="btn btn-sm" data-action="host-top-up" data-count="10" ${matchingDbCount === 0 ? 'disabled' : ''}>+10 DB</button>
-          <button class="btn btn-sm" data-action="host-top-up" data-count="20" ${matchingDbCount === 0 ? 'disabled' : ''}>+20 DB</button>
-          <button class="btn btn-sm" data-action="host-top-up" data-count="40" ${matchingDbCount === 0 ? 'disabled' : ''}>+40 DB</button>
-        </div>
       </div>
 
       <div class="panel">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;">
           <h3 class="section-title" style="margin:0;font-size:1.05rem;">${esc(t(app.lang, 'playersJoined', { count: summary.players.length }))}</h3>
-          ${summary.dbTopUpCount > 0 ? `<span class="roster-count">DB +${summary.dbTopUpCount}</span>` : ''}
+          <div style="display:flex;align-items:center;gap:6px;">
+            ${summary.dbTopUpCount > 0 ? `<span class="roster-count">${esc(t(app.lang, 'autoFillBadge', { count: summary.dbTopUpCount }))}</span>` : ''}
+            ${summary.players.length > 0 ? `<button class="pill-btn" data-action="clear-players">${esc(t(app.lang, 'clearPlayers'))}</button>` : ''}
+          </div>
         </div>
 
         <div class="roster-list" style="margin-bottom:10px;">
@@ -764,7 +630,7 @@ function renderSetup() {
       </div>
 
       <button class="btn btn-lg btn-sage btn-block" data-action="go-rules" ${summary.players.length < 2 || summary.totalCards < 2 ? 'disabled' : ''}>
-        ${esc(t(app.lang, 'nextStepTeams'))}
+        ${esc(t(app.lang, 'nextStepTeams', { count: effectiveBowlCount }))}
       </button>
     </main>
   `;
@@ -774,12 +640,14 @@ function renderRules() {
   const cfg = app.setup.config;
   const players = app.setup.players;
   if (cfg.mode === 'teams' && (!app.setup.teams || app.setup.teams.length < 2)) {
-    autoBalanceTeams(app.setup, 2);
+    autoBalanceTeams(app.setup, 2, app.lang);
   }
-  const playerById = new Map(players.map((p) => [p.id, p]));
-  const roomId = sync.getRoomId();
-  const joinUrl = roomId ? getJoinUrl(roomId) : '';
+  relabelDefaultTeams(app.setup, app.lang);
+  if (cfg.mode === 'teams' && app.setup.teams.length > 0 && !app.setup.teams.some((tm) => tm.id === app.setup.startingTeamId)) {
+    app.setup.startingTeamId = app.setup.teams[0].id;
+  }
 
+  const playerById = new Map(players.map((p) => [p.id, p]));
   const canStart =
     (cfg.mode === 'ring' && players.length >= 3) ||
     (cfg.mode === 'teams' && app.setup.teams.length >= 2 && app.setup.teams.every((tm) => tm.playerIds.length > 0));
@@ -808,20 +676,28 @@ function renderRules() {
           </div>
 
           <div class="team-buckets">
-            ${app.setup.teams.map((team, tIdx) => `
-              <div class="team-bucket">
-                <div class="team-bucket-header">
-                  <span class="team-dot" style="background:${TEAM_COLORS[tIdx % TEAM_COLORS.length]}"></span>
-                  <span>${esc(team.name)}</span>
+            ${app.setup.teams.map((team, tIdx) => {
+              const isStarter = app.setup.startingTeamId === team.id;
+              return `
+                <div class="team-bucket ${isStarter ? 'starter' : ''}">
+                  <div class="team-bucket-header" style="justify-content:space-between;">
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <span class="team-dot" style="background:${TEAM_COLORS[(team.colorIndex ?? tIdx) % TEAM_COLORS.length]}"></span>
+                      <span>${esc(team.name)}</span>
+                    </div>
+                    <button class="starter-pill ${isStarter ? 'active' : ''}" data-action="set-starting-team" data-tid="${esc(team.id)}">
+                      ${isStarter ? '★ ' + esc(t(app.lang, 'startsFirst')) : esc(t(app.lang, 'pickStarter'))}
+                    </button>
+                  </div>
+                  <div>
+                    ${team.playerIds.map((pid) => {
+                      const p = playerById.get(pid);
+                      return p ? `<button class="player-chip" data-action="cycle-player-team" data-pid="${esc(pid)}">${esc(p.name)} ↻</button>` : '';
+                    }).join('')}
+                  </div>
                 </div>
-                <div>
-                  ${team.playerIds.map((pid) => {
-                    const p = playerById.get(pid);
-                    return p ? `<button class="player-chip" data-action="cycle-player-team" data-pid="${esc(pid)}">${esc(p.name)} ↻</button>` : '';
-                  }).join('')}
-                </div>
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
         ` : `
           <p class="small-note" style="margin:6px 0 8px;">${esc(t(app.lang, 'ringExplain'))}</p>
@@ -837,28 +713,6 @@ function renderRules() {
             `).join('')}
           </div>
         `}
-      </div>
-
-      <div class="panel">
-        <div class="field">
-          <span class="field-label">${esc(t(app.lang, 'phoneModeLabel'))}</span>
-          <div class="segmented">
-            <button class="seg-btn ${cfg.playMode === 'single' ? 'active' : ''}" data-action="set-cfg" data-key="playMode" data-val="single">${esc(t(app.lang, 'phoneSingle'))}</button>
-            <button class="seg-btn ${cfg.playMode === 'dual' ? 'active' : ''}" data-action="set-cfg" data-key="playMode" data-val="dual">${esc(t(app.lang, 'phoneDual'))}</button>
-          </div>
-        </div>
-
-        ${cfg.playMode === 'dual' ? `
-          <div class="qr-wrap" style="margin-top:8px;">
-            <strong style="color:${app.companionConnected ? 'var(--sage)' : 'var(--cobalt)'};">
-              ${esc(t(app.lang, app.companionConnected ? 'secondPhoneConnected' : 'secondPhoneWaiting'))}
-            </strong>
-            ${!app.companionConnected && roomId ? `
-              <div class="qr-svg" style="width:154px;height:154px;">${renderQrSvg(joinUrl)}</div>
-              <span class="room-code-chip">${esc(roomId)}</span>
-            ` : ''}
-          </div>
-        ` : ''}
       </div>
 
       <div class="panel">
@@ -928,8 +782,7 @@ function renderTurnHeader(view) {
   const turn = view.currentTurn;
   const guesser = turn.type === 'team' ? turn.teamName : turn.guesserName;
   const guesserRole = turn.type === 'team' ? t(app.lang, 'teamRole') : t(app.lang, 'guesserRole');
-  const endsAt = app.view === 'guest' ? app.guestTurnEndsAt : app.turnEndsAt;
-  const remainSec = endsAt ? Math.max(0, (endsAt - Date.now()) / 1000) : view.turnDurationSec;
+  const remainSec = app.turnEndsAt ? Math.max(0, (app.turnEndsAt - Date.now()) / 1000) : view.turnDurationSec;
   const pct = view.turnDurationSec > 0 ? Math.max(0, Math.min(100, (remainSec / view.turnDurationSec) * 100)) : 100;
 
   return `
@@ -970,7 +823,7 @@ function renderPlayingCard(card, audience, showHint) {
   `;
 }
 
-function renderGameplay({ view, role, audience, showHint, isGuest = false }) {
+function renderGameplay({ view, audience, showHint }) {
   const roundNum = view.roundIndex + 1;
   const rMeta = roundMeta(app.lang, view.currentRound);
   const badge = t(app.lang, 'roundBanner', {
@@ -982,8 +835,6 @@ function renderGameplay({ view, role, audience, showHint, isGuest = false }) {
 
   const turn = view.currentTurn;
   const guesser = turn.type === 'team' ? turn.teamName : turn.guesserName;
-  const isDual = view.playMode === 'dual';
-  const isActor = !isDual || role === 'actor';
 
   // --- TURN READY (HANDOFF COVER) ---
   if (view.phase === 'turn_ready') {
@@ -992,14 +843,10 @@ function renderGameplay({ view, role, audience, showHint, isGuest = false }) {
       <main class="screen" style="justify-content:space-between;">
         <div class="panel" style="text-align:center;">
           <p class="field-label" style="margin:0 0 6px;">${esc(rMeta.rule)}</p>
-          ${isDual ? `<span class="room-code-chip" style="margin-bottom:8px;">${esc(t(app.lang, isActor ? 'prompterRole' : 'refereeRole'))}</span>` : ''}
           <p class="section-sub">${esc(t(app.lang, 'handPhoneTo'))}</p>
           <h1 style="font-family:var(--font-serif);font-size:2.1rem;margin:6px 0;">
             ${esc(turn.actorName)} <span style="color:var(--vermilion);">→</span> ${esc(guesser)}
           </h1>
-          ${isDual ? `
-            <button class="btn btn-sm" style="margin-top:8px;" data-action="game-swap-roles">${esc(t(app.lang, 'swapPhones'))}</button>
-          ` : ''}
         </div>
 
         <div class="panel">
@@ -1013,80 +860,13 @@ function renderGameplay({ view, role, audience, showHint, isGuest = false }) {
           ${renderScoreboardList(view)}
         </div>
 
-        ${isActor ? `
-          <button class="btn btn-lg btn-sage btn-block" data-action="game-start-turn">${esc(t(app.lang, 'tapToReveal'))}</button>
-        ` : `
-          <div class="panel panel-warm" style="text-align:center;">
-            <strong>${esc(t(app.lang, 'waitingForActor'))}</strong>
-            <div style="margin-top:8px;">
-              <button class="btn btn-sm btn-sage" data-action="game-start-turn">${esc(t(app.lang, 'tapToReveal'))}</button>
-            </div>
-          </div>
-        `}
+        <button class="btn btn-lg btn-sage btn-block" data-action="game-start-turn">${esc(t(app.lang, 'tapToReveal'))}</button>
       </main>
     `;
   }
 
-  // --- TURN ACTIVE ---
+  // --- TURN ACTIVE (CLEAN SINGLE-PHONE LAYOUT) ---
   if (view.phase === 'turn_active') {
-    // Dual-Phone ACTOR (Prompter): zero-latency NEXT CARD only
-    if (isDual && isActor) {
-      return `
-        ${renderTopbar({ roundBadge: badge, remainingCount: view.remainingCount })}
-        <main class="screen">
-          ${renderTurnHeader(view)}
-          ${renderPlayingCard(view.activeCard, audience, showHint)}
-          <div class="controls-dock">
-            <button class="btn btn-lg btn-cobalt btn-block" style="padding:20px;" data-action="game-actor-next">
-              ${esc(t(app.lang, 'nextCard'))} →
-            </button>
-          </div>
-        </main>
-      `;
-    }
-
-    // Dual-Phone REFEREE (Strict Zero Spoilers!)
-    if (isDual && !isActor) {
-      const hasJudged = view.lastJudgedStatus !== null;
-      const allowPass = view.currentRound.allowPass;
-      return `
-        ${renderTopbar({ roundBadge: badge, remainingCount: view.remainingCount })}
-        <main class="screen">
-          ${renderTurnHeader(view)}
-          <div class="card-stage">
-            <div class="ref-tally-box">
-              <span class="field-label">${esc(t(app.lang, 'refereeRole'))}</span>
-              <div class="ref-pending-num">${view.pendingCount}</div>
-              <p class="section-sub">${esc(t(app.lang, 'pendingQueue', { count: view.pendingCount }))}</p>
-            </div>
-          </div>
-          <div class="controls-dock">
-            <div class="prev-bar">
-              <button class="side-fix-btn fix-miss" data-action="game-ref-fix" data-outcome="passed" ${!hasJudged ? 'disabled' : ''}>${esc(t(app.lang, 'prevMissed'))}</button>
-              <div class="prev-status-pill" style="text-align:center;">
-                ${hasJudged ? esc(t(app.lang, 'lastCall', { status: statusLabel(app.lang, view.lastJudgedStatus) })) : '—'}
-              </div>
-              <button class="side-fix-btn fix-ok" data-action="game-ref-fix" data-outcome="got_it" ${!hasJudged ? 'disabled' : ''}>${esc(t(app.lang, 'prevGotIt'))}</button>
-            </div>
-            <div class="action-row-main">
-              <button class="btn btn-lg btn-outline-vermilion" data-action="game-ref-judge" data-outcome="passed">
-                ${esc(t(app.lang, allowPass ? 'passBtn' : 'passOverride'))}
-              </button>
-              <button class="btn btn-lg btn-sage" data-action="game-ref-judge" data-outcome="got_it">
-                ${esc(t(app.lang, 'gotIt'))}
-              </button>
-            </div>
-            <div class="action-row-sub">
-              <button class="btn btn-sm btn-vermilion" data-action="game-ref-foul">${esc(t(app.lang, 'foulBtn'))}</button>
-            </div>
-          </div>
-        </main>
-      `;
-    }
-
-    // SINGLE-PHONE ACTIVE TURN
-    const lastEntry = view.turnLog?.[view.turnLog.length - 1] || null;
-    const lastDisp = lastEntry ? formatCardDisplay(lastEntry.card, { uiLang: app.lang, audience, showHint: false }).primary : '';
     const allowPass = view.currentRound.allowPass;
     return `
       ${renderTopbar({ roundBadge: badge, remainingCount: view.remainingCount })}
@@ -1094,13 +874,6 @@ function renderGameplay({ view, role, audience, showHint, isGuest = false }) {
         ${renderTurnHeader(view)}
         ${renderPlayingCard(view.activeCard, audience, showHint)}
         <div class="controls-dock">
-          <div class="prev-bar">
-            <button class="side-fix-btn fix-miss" data-action="game-fix-prev" data-outcome="passed" ${!lastEntry ? 'disabled' : ''}>${esc(t(app.lang, 'prevMissed'))}</button>
-            <div class="prev-status-pill">
-              ${lastEntry ? `${esc(lastDisp)} [${esc(statusLabel(app.lang, lastEntry.status))}]` : '—'}
-            </div>
-            <button class="side-fix-btn fix-ok" data-action="game-fix-prev" data-outcome="got_it" ${!lastEntry ? 'disabled' : ''}>${esc(t(app.lang, 'prevGotIt'))}</button>
-          </div>
           <div class="action-row-main">
             <button class="btn btn-lg btn-outline-vermilion" data-action="game-pass" data-override="${allowPass ? '0' : '1'}">
               ${esc(t(app.lang, allowPass ? 'passBtn' : 'passOverride'))}
@@ -1119,44 +892,7 @@ function renderGameplay({ view, role, audience, showHint, isGuest = false }) {
 
   // --- TURN RECAP ---
   if (view.phase === 'turn_recap') {
-    if (isDual && !isActor) {
-      // Referee view during Recap: blind to missed cards, shows ONLY pending Miss->GotIt approvals!
-      const approvals = view.pendingApprovals || [];
-      const gotCount = (view.sanitizedTurnLog || []).filter((e) => e.status === 'got_it').length;
-      const missCount = (view.sanitizedTurnLog || []).length - gotCount;
-      return `
-        ${renderTopbar({ roundBadge: badge, remainingCount: view.remainingCount })}
-        <main class="screen" style="justify-content:space-between;">
-          <div class="panel" style="text-align:center;">
-            <h2 class="section-title">${esc(t(app.lang, 'recapTitle'))}</h2>
-            <p class="section-sub">${esc(t(app.lang, 'recapWaitingActor'))}</p>
-            <p style="font-weight:800;margin:8px 0 0;">✓ ${gotCount} · ✗ ${missCount}</p>
-          </div>
-
-          ${approvals.map((ap) => {
-            const disp = formatCardDisplay(ap.card, { uiLang: app.lang, audience, showHint: false });
-            return `
-              <div class="approval-card">
-                <p class="small-note" style="margin:0;">${esc(t(app.lang, 'approvalTitle'))}</p>
-                <div style="font-family:var(--font-serif);font-size:1.6rem;font-weight:900;">${esc(disp.primary)}</div>
-                <div class="grid-2">
-                  <button class="btn btn-vermilion" data-action="game-ref-approve" data-idx="${ap.entryIndex}" data-ok="0">${esc(t(app.lang, 'rejectBtn'))}</button>
-                  <button class="btn btn-sage" data-action="game-ref-approve" data-idx="${ap.entryIndex}" data-ok="1">${esc(t(app.lang, 'approveBtn'))}</button>
-                </div>
-              </div>
-            `;
-          }).join('')}
-
-          <button class="btn btn-lg btn-sage btn-block" data-action="game-confirm-recap" ${approvals.length > 0 ? 'disabled' : ''}>
-            ${esc(t(app.lang, 'confirmTurn'))}
-          </button>
-        </main>
-      `;
-    }
-
-    // Actor (or Single-Phone) Recap Checklist
     const log = view.turnLog || [];
-    const hasPendingRef = log.some((e) => e.approval === 'pending_ref');
     return `
       ${renderTopbar({ roundBadge: badge, remainingCount: view.remainingCount })}
       <main class="screen">
@@ -1168,21 +904,18 @@ function renderGameplay({ view, role, audience, showHint, isGuest = false }) {
         <div class="recap-list">
           ${log.map((entry) => {
             const disp = formatCardDisplay(entry.card, { uiLang: app.lang, audience, showHint: false });
-            const isPendingRef = entry.approval === 'pending_ref';
             const nextStatus = entry.status === 'got_it' ? 'passed' : 'got_it';
-            const badgeClass = isPendingRef ? 'pending_ref' : entry.status;
-            const badgeText = isPendingRef ? t(app.lang, 'statusPending') : statusLabel(app.lang, entry.status);
             return `
               <button class="recap-item" data-action="game-recap-toggle" data-idx="${entry.index}" data-next="${nextStatus}">
                 <span class="recap-item-name">${esc(disp.primary)}</span>
-                <span class="recap-badge ${badgeClass}">${esc(badgeText)}</span>
+                <span class="recap-badge ${entry.status}">${esc(statusLabel(app.lang, entry.status))}</span>
               </button>
             `;
           }).join('')}
         </div>
 
         <div style="margin-top:auto;">
-          <button class="btn btn-lg btn-sage btn-block" data-action="game-confirm-recap" ${hasPendingRef ? 'disabled' : ''}>
+          <button class="btn btn-lg btn-sage btn-block" data-action="game-confirm-recap">
             ${esc(t(app.lang, 'confirmTurn'))}
           </button>
         </div>
@@ -1199,11 +932,9 @@ function renderGameplay({ view, role, audience, showHint, isGuest = false }) {
           <h1 class="section-title" style="font-size:1.7rem;">${esc(t(app.lang, 'roundCompleteTitle', { num: roundNum }))}</h1>
           ${renderScoreboardList(view)}
         </div>
-        ${!isGuest ? `
-          <button class="btn btn-lg btn-cobalt btn-block" data-action="game-next-round">
-            ${esc(t(app.lang, 'nextRoundBtn', { num: roundNum + 1 }))}
-          </button>
-        ` : `<div class="panel panel-warm" style="text-align:center;">${esc(t(app.lang, 'waitingForHost'))}</div>`}
+        <button class="btn btn-lg btn-cobalt btn-block" data-action="game-next-round">
+          ${esc(t(app.lang, 'nextRoundBtn', { num: roundNum + 1 }))}
+        </button>
       </main>
     `;
   }
@@ -1216,43 +947,20 @@ function renderGameplay({ view, role, audience, showHint, isGuest = false }) {
         <h1 class="section-title" style="font-size:1.85rem;">${esc(t(app.lang, 'gameOverTitle'))}</h1>
         ${renderScoreboardList(view)}
       </div>
-      ${!isGuest ? `
-        <button class="btn btn-lg btn-sage btn-block" data-action="start-new-setup">${esc(t(app.lang, 'playAgain'))}</button>
-      ` : `<button class="btn btn-block" data-action="go-home">${esc(t(app.lang, 'appTitle'))}</button>`}
+      <button class="btn btn-lg btn-sage btn-block" data-action="play-again-same-players">${esc(t(app.lang, 'playAgain'))}</button>
     </main>
   `;
 }
 
 function renderGuest() {
-  if (app.guestMode === 'companion' && app.guestViewPayload?.view) {
-    return renderGameplay({
-      view: app.guestViewPayload.view,
-      role: app.guestRole,
-      audience: app.guestViewPayload.audience || 'shared',
-      showHint: Boolean(app.guestViewPayload.showHint),
-      isGuest: true
-    });
-  }
-
   return `
     ${renderTopbar()}
     <main class="screen">
       <div class="panel" style="display:flex;justify-content:space-between;align-items:center;">
-        <div>
-          <span class="room-code-chip">${esc(sync.getRoomId() || '')}</span>
-          <p class="small-note" style="margin:4px 0 0;">${esc(t(app.lang, 'cardsInPot', { count: app.guestTotalCards }))}</p>
-        </div>
-        <button class="btn btn-sm btn-mustard" data-action="guest-claim-companion">
-          ${esc(t(app.lang, 'pairSecondPhone'))}
-        </button>
+        <span class="room-code-chip">${esc(sync.getRoomId() || '')}</span>
+        <span class="roster-count">${esc(t(app.lang, 'cardsInPot', { count: app.guestTotalCards }))}</span>
       </div>
-
-      ${app.guestMode === 'companion' ? `
-        <div class="panel panel-warm" style="text-align:center;">
-          <h2 class="section-title">${esc(t(app.lang, 'secondPhoneConnected'))}</h2>
-          <p class="section-sub">${esc(t(app.lang, 'waitingForHost'))}</p>
-        </div>
-      ` : renderContributorPanel({ isHostSheet: false })}
+      ${renderContributorPanel({ isHostSheet: false })}
     </main>
   `;
 }
@@ -1268,16 +976,10 @@ function render() {
     rootEl.setAttribute('data-round', '1');
     rootEl.innerHTML = renderRules();
   } else if (app.view === 'game' && app.engine) {
-    const snap = app.engine.snapshot();
-    const isDual = snap.playMode === 'dual';
-    const hostRole = snap.rolesSwapped ? 'actor' : 'referee';
-    const view = !isDual || hostRole === 'actor' ? app.engine.getActorView() : app.engine.getRefereeView();
     rootEl.innerHTML = renderGameplay({
-      view,
-      role: hostRole,
+      view: app.engine.getActorView(),
       audience: app.setup.config.audience,
-      showHint: app.setup.config.showHint,
-      isGuest: false
+      showHint: app.setup.config.showHint
     });
   } else if (app.view === 'guest') {
     rootEl.innerHTML = renderGuest();
@@ -1336,6 +1038,29 @@ function closeModal() {
   modalRoot.innerHTML = '';
 }
 
+function startFreshSetup({ keepFromPrev = null } = {}) {
+  stopTurnTimer();
+  clearSessionState();
+  if (keepFromPrev) {
+    app.setup = createNextGameSetup(keepFromPrev);
+  } else {
+    app.setup = createSetupState();
+    const remembered = loadLastPlayers();
+    for (const name of remembered) {
+      addPlayer(app.setup, name);
+    }
+  }
+  relabelDefaultTeams(app.setup, app.lang);
+  app.engine = null;
+  app.showQr = true;
+  app.hostContribOpen = false;
+  app.contribDraft = null;
+  app.view = 'setup';
+  sync.startHost();
+  persistHostSession();
+  render();
+}
+
 // --- Event Delegation ---
 document.addEventListener('pointerdown', () => audio.unlock(), { passive: true });
 
@@ -1354,11 +1079,13 @@ document.addEventListener('click', (ev) => {
       break;
     case 'toggle-lang':
       app.lang = app.lang === 'fr' ? 'en' : 'fr';
+      relabelDefaultTeams(app.setup, app.lang);
       savePreferences({ lang: app.lang, muted: audio.isMuted() });
       render();
       break;
     case 'set-lang':
       app.lang = btn.dataset.lang === 'fr' ? 'fr' : 'en';
+      relabelDefaultTeams(app.setup, app.lang);
       savePreferences({ lang: app.lang, muted: audio.isMuted() });
       openSettingsModal();
       render();
@@ -1382,17 +1109,10 @@ document.addEventListener('click', (ev) => {
       }
       break;
     case 'start-new-setup':
-      stopTurnTimer();
-      clearSessionState();
-      app.setup = createSetupState();
-      app.engine = null;
-      app.showQr = true;
-      app.hostContribOpen = false;
-      app.contribDraft = null;
-      app.view = 'setup';
-      sync.startHost();
-      persistHostSession();
-      render();
+      startFreshSetup();
+      break;
+    case 'play-again-same-players':
+      startFreshSetup({ keepFromPrev: app.setup });
       break;
     case 'resume-saved': {
       const saved = loadSessionState();
@@ -1504,7 +1224,7 @@ document.addEventListener('click', (ev) => {
       render();
       break;
     case 'host-top-up': {
-      const count = Number(btn.dataset.count || 10);
+      const count = Number(btn.dataset.count || 5);
       const cfg = app.setup.config;
       const picks = sampleEntries(app.dbEntries, count, {
         audience: cfg.audience,
@@ -1516,9 +1236,20 @@ document.addEventListener('click', (ev) => {
         audio.playTap();
         persistHostSession();
         sync.broadcastToContributors(buildRoomConfigForGuests());
-        showToast(`+${added} DB`);
+        showToast(t(app.lang, 'autoFilledToast', { count: added }));
         render();
       }
+      break;
+    }
+    case 'clear-players': {
+      const ids = app.setup.players.map((p) => p.id);
+      for (const pid of ids) {
+        removePlayer(app.setup, pid, { keepCards: true });
+      }
+      app.setup.teams = [];
+      saveLastPlayers([]);
+      persistHostSession();
+      render();
       break;
     }
     case 'rename-player': {
@@ -1554,12 +1285,12 @@ document.addEventListener('click', (ev) => {
       render();
       break;
     case 'go-rules':
-      // Suggest Ring mode automatically for odd player counts >= 3
       if (app.setup.players.length >= 3 && app.setup.players.length % 2 === 1 && app.setup.teams.length === 0) {
         app.setup.config.mode = 'ring';
       } else if (app.setup.teams.length < 2) {
-        autoBalanceTeams(app.setup, 2);
+        autoBalanceTeams(app.setup, 2, app.lang);
       }
+      relabelDefaultTeams(app.setup, app.lang);
       app.view = 'rules';
       persistHostSession();
       render();
@@ -1569,12 +1300,18 @@ document.addEventListener('click', (ev) => {
       render();
       break;
     case 'set-team-count':
-      autoBalanceTeams(app.setup, Number(btn.dataset.count || 2));
+      autoBalanceTeams(app.setup, Number(btn.dataset.count || 2), app.lang);
       persistHostSession();
       render();
       break;
     case 'auto-balance-teams':
-      autoBalanceTeams(app.setup, app.setup.teams.length || 2);
+      autoBalanceTeams(app.setup, app.setup.teams.length || 2, app.lang);
+      persistHostSession();
+      render();
+      break;
+    case 'set-starting-team':
+      app.setup.startingTeamId = btn.dataset.tid;
+      audio.playTap();
       persistHostSession();
       render();
       break;
@@ -1624,38 +1361,19 @@ document.addEventListener('click', (ev) => {
         mode: cfg.mode,
         teams: app.setup.teams,
         players: app.setup.players,
+        startingTeamId: app.setup.startingTeamId,
         rounds,
-        turnDurationSec: cfg.turnDurationSec,
-        playMode: cfg.playMode
+        turnDurationSec: cfg.turnDurationSec
       });
       app.view = 'game';
       persistHostSession();
-      pushGameViewsToCompanion();
       render();
       break;
     }
-    case 'guest-claim-companion':
-      app.guestMode = 'companion';
-      sync.sendToHost({ type: 'CLAIM_COMPANION' });
-      render();
-      break;
 
     // --- GAMEPLAY ACTIONS ---
-    case 'game-swap-roles':
-      if (app.view === 'guest') {
-        sync.sendToHost({ type: 'COMPANION_ACTION', action: 'SWAP_ROLES' });
-      } else if (app.engine?.swapDualRoles().ok) {
-        persistHostSession();
-        pushGameViewsToCompanion();
-        render();
-      }
-      break;
     case 'game-start-turn':
-      if (app.view === 'guest') {
-        sync.sendToHost({ type: 'COMPANION_ACTION', action: 'START_TURN' });
-      } else {
-        startTurnOnHost();
-      }
+      startTurnOnHost();
       break;
     case 'game-got-it':
       if (app.engine?.markGotIt().ok) {
@@ -1682,93 +1400,22 @@ document.addEventListener('click', (ev) => {
         render();
       }
       break;
-    case 'game-fix-prev':
-      if (app.engine?.fixPrevious(btn.dataset.outcome).ok) {
-        audio.playTap();
-        persistHostSession();
-        render();
-      }
-      break;
-    case 'game-actor-next':
-      if (app.view === 'guest') {
-        audio.playTap();
-        sync.sendToHost({ type: 'COMPANION_ACTION', action: 'ACTOR_NEXT_CARD' });
-      } else if (app.engine?.actorNextCard().ok) {
-        audio.playTap();
-        checkAutoRecapTimerStop();
-        persistHostSession();
-        pushGameViewsToCompanion();
-        render();
-      }
-      break;
-    case 'game-ref-judge':
-      if (app.view === 'guest') {
-        sync.sendToHost({ type: 'COMPANION_ACTION', action: 'REF_JUDGE', payload: { outcome: btn.dataset.outcome } });
-      } else if (app.engine?.refereeJudge(btn.dataset.outcome).ok) {
-        btn.dataset.outcome === 'got_it' ? audio.playGotIt() : audio.playPass();
-        checkAutoRecapTimerStop();
-        persistHostSession();
-        pushGameViewsToCompanion();
-        render();
-      }
-      break;
-    case 'game-ref-foul':
-      if (app.view === 'guest') {
-        sync.sendToHost({ type: 'COMPANION_ACTION', action: 'REF_FOUL' });
-      } else if (app.engine?.refereeFoul().ok) {
-        stopTurnTimer();
-        wakeLock.release();
-        audio.playFoul();
-        persistHostSession();
-        pushGameViewsToCompanion();
-        render();
-      }
-      break;
-    case 'game-ref-fix':
-      if (app.view === 'guest') {
-        sync.sendToHost({ type: 'COMPANION_ACTION', action: 'REF_FIX_PREV', payload: { outcome: btn.dataset.outcome } });
-      } else if (app.engine?.refereeFixPrevious(btn.dataset.outcome).ok) {
-        audio.playTap();
-        persistHostSession();
-        pushGameViewsToCompanion();
-        render();
-      }
-      break;
     case 'game-recap-toggle': {
       const entryIndex = Number(btn.dataset.idx);
       const desiredStatus = btn.dataset.next;
-      if (app.view === 'guest') {
-        sync.sendToHost({ type: 'COMPANION_ACTION', action: 'RECAP_TOGGLE', payload: { entryIndex, desiredStatus } });
-      } else if (app.engine?.recapToggleCard(entryIndex, desiredStatus).ok) {
+      if (app.engine?.recapToggleCard(entryIndex, desiredStatus).ok) {
         audio.playTap();
         persistHostSession();
-        pushGameViewsToCompanion();
-        render();
-      }
-      break;
-    }
-    case 'game-ref-approve': {
-      const entryIndex = Number(btn.dataset.idx);
-      const approved = btn.dataset.ok === '1';
-      if (app.view === 'guest') {
-        sync.sendToHost({ type: 'COMPANION_ACTION', action: 'REF_RESOLVE_APPROVAL', payload: { entryIndex, approved } });
-      } else if (app.engine?.refereeResolveApproval(entryIndex, approved).ok) {
-        approved ? audio.playGotIt() : audio.playPass();
-        persistHostSession();
-        pushGameViewsToCompanion();
         render();
       }
       break;
     }
     case 'game-confirm-recap':
-      if (app.view === 'guest') {
-        sync.sendToHost({ type: 'COMPANION_ACTION', action: 'CONFIRM_RECAP' });
-      } else if (app.engine) {
+      if (app.engine) {
         const res = app.engine.confirmTurnRecap();
         if (res.ok) {
           if (res.phase === 'round_complete' || res.phase === 'game_over') audio.playFanfare();
           persistHostSession();
-          pushGameViewsToCompanion();
           render();
           checkPendingSwReload();
         }
@@ -1778,7 +1425,6 @@ document.addEventListener('click', (ev) => {
       if (app.engine?.startNextRound().ok) {
         audio.playTap();
         persistHostSession();
-        pushGameViewsToCompanion();
         render();
       }
       break;
@@ -1791,7 +1437,6 @@ document.addEventListener('submit', (ev) => {
     const code = ev.target.elements.roomCode.value.trim().toLowerCase();
     if (!code) return;
     app.view = 'guest';
-    app.guestMode = 'contribute';
     app.contribDraft = makeFreshContribDraft();
     sync.joinAsGuest(code);
     render();
@@ -1866,9 +1511,7 @@ function registerPwa() {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || refreshing) return;
     refreshing = true;
-    const isActiveTurn =
-      (app.engine && app.engine.snapshot().phase === 'turn_active') ||
-      (app.guestViewPayload?.view?.phase === 'turn_active');
+    const isActiveTurn = Boolean(app.engine && app.engine.snapshot().phase === 'turn_active');
     if (isActiveTurn) {
       app.pendingUpdateReload = true;
     } else {
@@ -1893,7 +1536,6 @@ async function boot() {
   const joinCode = getJoinCodeFromUrl();
   if (joinCode) {
     app.view = 'guest';
-    app.guestMode = 'contribute';
     app.contribDraft = makeFreshContribDraft();
     sync.joinAsGuest(joinCode);
   }

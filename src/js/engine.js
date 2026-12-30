@@ -30,13 +30,13 @@ export function createGameEngine({
   mode = 'teams',
   teams = [],
   players = [],
+  startingTeamId = null,
   rounds = [
     { id: 'r1', key: 'free_speech', points: 1, allowPass: false },
     { id: 'r2', key: 'one_word', points: 2, allowPass: true },
     { id: 'r3', key: 'mime', points: 3, allowPass: true }
   ],
   turnDurationSec = 30,
-  playMode = 'single',
   rng = Math.random
 }) {
   const state = {
@@ -46,45 +46,37 @@ export function createGameEngine({
     players: players.map((p) => ({ id: p.id, name: p.name })),
     rounds: rounds.map((r) => ({ ...r })),
     turnDurationSec,
-    playMode,
     roundIndex: 0,
     phase: 'turn_ready',
-    rolesSwapped: false,
     scores: initScores(mode, teams, players),
-    roundScores: [],
     remainingDeck: shuffleWithRng(bowl.map(cloneCard), rng),
     activeCard: null,
     turnLog: [],
     lastTurnSummary: null
   };
 
-  let scheduler = createTurnScheduler({ mode, teams: state.teams, players: state.players });
+  const scheduler = createTurnScheduler({
+    mode,
+    teams: state.teams,
+    players: state.players,
+    startingTeamId
+  });
 
-  return buildEngineApi(state, () => scheduler, (nextSched) => {
-    scheduler = nextSched;
-  }, rng);
+  return buildEngineApi(state, scheduler, rng);
 }
 
 export function restoreGameEngine(saved, { rng = Math.random } = {}) {
   const state = JSON.parse(JSON.stringify(saved.state));
-  let scheduler = restoreTurnScheduler(saved.scheduler);
-  return buildEngineApi(state, () => scheduler, (nextSched) => {
-    scheduler = nextSched;
-  }, rng);
+  const scheduler = restoreTurnScheduler(saved.scheduler);
+  return buildEngineApi(state, scheduler, rng);
 }
 
-function buildEngineApi(state, getScheduler, setScheduler, rng) {
+function buildEngineApi(state, scheduler, rng) {
   function currentRound() {
     return state.rounds[state.roundIndex];
   }
 
   function enterRecap() {
-    // Any pending dual-phone entries default to 'got_it' when recap opens
-    for (const entry of state.turnLog) {
-      if (entry.status === 'pending') {
-        entry.status = 'got_it';
-      }
-    }
     state.activeCard = null;
     state.phase = 'turn_recap';
   }
@@ -112,12 +104,7 @@ function buildEngineApi(state, getScheduler, setScheduler, rng) {
     if (state.phase !== 'turn_active' || !state.activeCard) {
       return { ok: false, error: 'no_active_card' };
     }
-    state.turnLog.push({
-      card: state.activeCard,
-      status: 'got_it',
-      prevMissedStatus: null,
-      approval: null
-    });
+    state.turnLog.push({ card: state.activeCard, status: 'got_it' });
     state.activeCard = null;
     drawNextCard();
     return { ok: true };
@@ -131,12 +118,7 @@ function buildEngineApi(state, getScheduler, setScheduler, rng) {
     if (!round.allowPass && !override) {
       return { ok: false, error: 'pass_not_allowed' };
     }
-    state.turnLog.push({
-      card: state.activeCard,
-      status: 'passed',
-      prevMissedStatus: null,
-      approval: null
-    });
+    state.turnLog.push({ card: state.activeCard, status: 'passed' });
     state.activeCard = null;
     drawNextCard();
     return { ok: true };
@@ -147,30 +129,10 @@ function buildEngineApi(state, getScheduler, setScheduler, rng) {
       return { ok: false, error: 'not_turn_active' };
     }
     if (state.activeCard) {
-      state.turnLog.push({
-        card: state.activeCard,
-        status: 'foul',
-        prevMissedStatus: null,
-        approval: null
-      });
+      state.turnLog.push({ card: state.activeCard, status: 'foul' });
     }
     enterRecap();
     return { ok: true };
-  }
-
-  function fixPrevious(newOutcome) {
-    if (state.phase !== 'turn_active') {
-      return { ok: false, error: 'not_turn_active' };
-    }
-    if (newOutcome !== 'got_it' && newOutcome !== 'passed') {
-      return { ok: false, error: 'invalid_outcome' };
-    }
-    if (state.turnLog.length === 0) {
-      return { ok: false, error: 'no_previous_card' };
-    }
-    const last = state.turnLog[state.turnLog.length - 1];
-    last.status = newOutcome;
-    return { ok: true, entryIndex: state.turnLog.length - 1, status: newOutcome };
   }
 
   function timeExpired() {
@@ -178,104 +140,11 @@ function buildEngineApi(state, getScheduler, setScheduler, rng) {
       return { ok: false, error: 'not_turn_active' };
     }
     if (state.activeCard) {
-      state.turnLog.push({
-        card: state.activeCard,
-        status: 'timeout',
-        prevMissedStatus: null,
-        approval: null
-      });
+      state.turnLog.push({ card: state.activeCard, status: 'timeout' });
     }
     enterRecap();
     return { ok: true };
   }
-
-  // --- DUAL-PHONE ACTIONS ---
-
-  function actorNextCard() {
-    if (state.playMode !== 'dual' || state.phase !== 'turn_active' || !state.activeCard) {
-      return { ok: false, error: 'cannot_advance' };
-    }
-    state.turnLog.push({
-      card: state.activeCard,
-      status: 'pending',
-      prevMissedStatus: null,
-      approval: null
-    });
-    state.activeCard = null;
-    drawNextCard();
-    return { ok: true };
-  }
-
-  function refereeJudge(outcome) {
-    if (state.playMode !== 'dual' || state.phase !== 'turn_active') {
-      return { ok: false, error: 'not_dual_active' };
-    }
-    if (outcome !== 'got_it' && outcome !== 'passed') {
-      return { ok: false, error: 'invalid_outcome' };
-    }
-    const pendingEntry = state.turnLog.find((e) => e.status === 'pending');
-    if (pendingEntry) {
-      pendingEntry.status = outcome;
-      return { ok: true, resolvedPending: true };
-    }
-    if (state.activeCard) {
-      state.turnLog.push({
-        card: state.activeCard,
-        status: outcome,
-        prevMissedStatus: null,
-        approval: null
-      });
-      state.activeCard = null;
-      drawNextCard();
-      return { ok: true, resolvedPending: false, advancedActor: true };
-    }
-    return { ok: false, error: 'nothing_to_judge' };
-  }
-
-  function refereeFoul() {
-    if (state.playMode !== 'dual' || state.phase !== 'turn_active') {
-      return { ok: false, error: 'not_dual_active' };
-    }
-    if (state.activeCard) {
-      state.turnLog.push({
-        card: state.activeCard,
-        status: 'foul',
-        prevMissedStatus: null,
-        approval: null
-      });
-    } else {
-      const pendingEntry = state.turnLog.find((e) => e.status === 'pending');
-      if (pendingEntry) pendingEntry.status = 'foul';
-    }
-    enterRecap();
-    return { ok: true };
-  }
-
-  function refereeFixPrevious(newOutcome) {
-    if (state.playMode !== 'dual' || state.phase !== 'turn_active') {
-      return { ok: false, error: 'not_dual_active' };
-    }
-    if (newOutcome !== 'got_it' && newOutcome !== 'passed') {
-      return { ok: false, error: 'invalid_outcome' };
-    }
-    for (let i = state.turnLog.length - 1; i >= 0; i--) {
-      if (state.turnLog[i].status !== 'pending') {
-        state.turnLog[i].status = newOutcome;
-        return { ok: true, entryIndex: i, status: newOutcome };
-      }
-    }
-    return { ok: false, error: 'no_judged_card' };
-  }
-
-  function swapDualRoles() {
-    if (state.phase !== 'turn_ready' && state.phase !== 'round_complete') {
-      return { ok: false, error: 'swap_only_between_turns' };
-    }
-    state.rolesSwapped = !state.rolesSwapped;
-    return { ok: true, rolesSwapped: state.rolesSwapped };
-  }
-
-  // --- RECAP & APPROVALS ---
 
   function recapToggleCard(entryIndex, desiredStatus) {
     if (state.phase !== 'turn_recap') {
@@ -288,60 +157,17 @@ function buildEngineApi(state, getScheduler, setScheduler, rng) {
     if (desiredStatus !== 'got_it' && desiredStatus !== 'passed') {
       return { ok: false, error: 'invalid_status' };
     }
-
-    if (state.playMode === 'single') {
-      entry.status = desiredStatus;
-      entry.approval = null;
-      return { ok: true, needsApproval: false };
-    }
-
-    // Dual-phone blind-safe recap rules:
-    if (desiredStatus === 'passed') {
-      // Downgrading Got It -> Passed (or cancelling a pending approval) stays completely blind
-      entry.status = 'passed';
-      entry.approval = null;
-      return { ok: true, needsApproval: false };
-    }
-
-    // Upgrading Missed/Passed/Timeout/Foul -> Got It requires Referee confirmation of ONLY this card
-    if (entry.status !== 'got_it') {
-      entry.prevMissedStatus = entry.status;
-      entry.approval = 'pending_ref';
-      return { ok: true, needsApproval: true };
-    }
-
-    return { ok: true, needsApproval: false };
-  }
-
-  function refereeResolveApproval(entryIndex, approved) {
-    if (state.phase !== 'turn_recap') {
-      return { ok: false, error: 'not_turn_recap' };
-    }
-    const entry = state.turnLog[entryIndex];
-    if (!entry || entry.approval !== 'pending_ref') {
-      return { ok: false, error: 'no_pending_approval' };
-    }
-    if (approved) {
-      entry.status = 'got_it';
-      entry.approval = 'approved';
-    } else {
-      entry.status = entry.prevMissedStatus || 'passed';
-      entry.approval = 'rejected';
-    }
-    return { ok: true, approved: Boolean(approved), status: entry.status };
+    entry.status = desiredStatus;
+    return { ok: true };
   }
 
   function confirmTurnRecap() {
     if (state.phase !== 'turn_recap') {
       return { ok: false, error: 'not_turn_recap' };
     }
-    const hasPendingApproval = state.turnLog.some((e) => e.approval === 'pending_ref');
-    if (hasPendingApproval) {
-      return { ok: false, error: 'pending_referee_approvals' };
-    }
 
     const round = currentRound();
-    const turn = getScheduler().current();
+    const turn = scheduler.current();
     let gotItCount = 0;
     const returnedCards = [];
 
@@ -373,8 +199,7 @@ function buildEngineApi(state, getScheduler, setScheduler, rng) {
       earnedPoints
     };
 
-    // Always advance scheduler so next turn (or next round) starts fresh with the next Actor/Team
-    getScheduler().advance();
+    scheduler.advance();
     state.turnLog = [];
 
     if (state.remainingDeck.length === 0) {
@@ -406,13 +231,11 @@ function buildEngineApi(state, getScheduler, setScheduler, rng) {
     return {
       phase: state.phase,
       mode: state.mode,
-      playMode: state.playMode,
-      rolesSwapped: state.rolesSwapped,
       roundIndex: state.roundIndex,
       currentRound: currentRound(),
       rounds: state.rounds.map((r) => ({ ...r })),
       turnDurationSec: state.turnDurationSec,
-      currentTurn: getScheduler().current(),
+      currentTurn: scheduler.current(),
       scores: { ...state.scores },
       remainingCount: state.remainingDeck.length + (state.activeCard ? 1 : 0),
       bowlSize: state.bowl.length,
@@ -424,79 +247,21 @@ function buildEngineApi(state, getScheduler, setScheduler, rng) {
 
   function getActorView() {
     return {
-      phase: state.phase,
-      playMode: state.playMode,
-      mode: state.mode,
-      rolesSwapped: state.rolesSwapped,
-      roundIndex: state.roundIndex,
-      currentRound: currentRound(),
-      turnDurationSec: state.turnDurationSec,
-      currentTurn: getScheduler().current(),
-      remainingCount: state.remainingDeck.length + (state.activeCard ? 1 : 0),
-      bowlSize: state.bowl.length,
+      ...snapshot(),
       activeCard: state.phase === 'turn_active' ? cloneCard(state.activeCard) : null,
       turnLog: state.turnLog.map((e, index) => ({
         index,
         card: cloneCard(e.card),
-        status: e.status,
-        approval: e.approval
-      })),
-      scores: { ...state.scores },
-      teams: state.teams.map((t) => ({ ...t, playerIds: t.playerIds.slice() })),
-      players: state.players.map((p) => ({ ...p })),
-      lastTurnSummary: state.lastTurnSummary
-    };
-  }
-
-  function getRefereeView() {
-    // STRICT ZERO-SPOILER CONTRACT: never expose secret card names except explicitly pending Miss->GotIt approvals!
-    const pendingCount = state.turnLog.filter((e) => e.status === 'pending').length;
-    const pendingApprovals = [];
-    const sanitizedTurnLog = state.turnLog.map((e, index) => {
-      const revealForApproval = e.approval === 'pending_ref';
-      if (revealForApproval) {
-        pendingApprovals.push({
-          entryIndex: index,
-          card: cloneCard(e.card)
-        });
-      }
-      return {
-        index,
-        status: e.status,
-        approval: e.approval,
-        card: revealForApproval ? cloneCard(e.card) : null
-      };
-    });
-
-    const lastJudged = [...state.turnLog].reverse().find((e) => e.status !== 'pending') || null;
-
-    return {
-      phase: state.phase,
-      playMode: state.playMode,
-      mode: state.mode,
-      rolesSwapped: state.rolesSwapped,
-      roundIndex: state.roundIndex,
-      currentRound: currentRound(),
-      turnDurationSec: state.turnDurationSec,
-      currentTurn: getScheduler().current(),
-      remainingCount: state.remainingDeck.length + (state.activeCard ? 1 : 0),
-      bowlSize: state.bowl.length,
-      pendingCount,
-      pendingApprovals,
-      sanitizedTurnLog,
-      lastJudgedStatus: lastJudged ? lastJudged.status : null,
-      scores: { ...state.scores },
-      teams: state.teams.map((t) => ({ ...t, playerIds: t.playerIds.slice() })),
-      players: state.players.map((p) => ({ ...p })),
-      lastTurnSummary: state.lastTurnSummary
+        status: e.status
+      }))
     };
   }
 
   function serialize() {
     return {
-      version: 1,
+      version: 2,
       state: JSON.parse(JSON.stringify(state)),
-      scheduler: getScheduler().serialize()
+      scheduler: scheduler.serialize()
     };
   }
 
@@ -505,20 +270,12 @@ function buildEngineApi(state, getScheduler, setScheduler, rng) {
     markGotIt,
     markPass,
     markFoul,
-    fixPrevious,
     timeExpired,
-    actorNextCard,
-    refereeJudge,
-    refereeFoul,
-    refereeFixPrevious,
-    swapDualRoles,
     recapToggleCard,
-    refereeResolveApproval,
     confirmTurnRecap,
     startNextRound,
     snapshot,
     getActorView,
-    getRefereeView,
     serialize
   };
 }

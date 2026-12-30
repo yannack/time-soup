@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   createSetupState,
+  createNextGameSetup,
   submitContributionBatch,
   addHostDbTopUp,
   getBlindRosterSummary,
@@ -11,7 +12,8 @@ import {
   removePlayer,
   assignTeams,
   autoBalanceTeams,
-  finalizeBowl
+  finalizeBowl,
+  TEAM_COLOR_NAMES
 } from '../src/js/setup.js';
 
 function createSeededRng(seed = 99) {
@@ -153,4 +155,43 @@ test('finalizeBowl applies optional bowlCap deterministically and autoBalanceTea
     { id: 't2', name: 'Blue', playerIds: [] }
   ]);
   assert.equal(badAssign.ok, false);
+});
+
+test('autoBalanceTeams uses simple localized color names (FR: Rouge, Bleu, Jaune, Vert; EN: Red, Blue, Yellow, Green)', () => {
+  assert.deepEqual(TEAM_COLOR_NAMES.fr.slice(0, 4), ['Rouge', 'Bleu', 'Jaune', 'Vert']);
+  assert.deepEqual(TEAM_COLOR_NAMES.en.slice(0, 4), ['Red', 'Blue', 'Yellow', 'Green']);
+
+  const setup = createSetupState();
+  for (const name of ['Alice', 'Bob', 'Clara', 'Dan', 'Eve', 'Fay']) {
+    addPlayer(setup, name);
+  }
+
+  const frTeams = autoBalanceTeams(setup, 3, 'fr');
+  assert.deepEqual(frTeams.map((t) => t.name), ['Rouge', 'Bleu', 'Jaune']);
+
+  const enTeams = autoBalanceTeams(setup, 3, 'en');
+  assert.deepEqual(enTeams.map((t) => t.name), ['Red', 'Blue', 'Yellow']);
+});
+
+test('createNextGameSetup preserves player names and config while clearing cards and top-ups for a fresh game', () => {
+  const prev = createSetupState({ maxPerPlayer: 4, audience: 'fr', turnDurationSec: 45 });
+  submitContributionBatch(prev, {
+    playerName: 'Alice',
+    batchId: 'b1',
+    cards: [{ customName: 'Zidane' }]
+  });
+  submitContributionBatch(prev, {
+    playerName: 'Bob',
+    batchId: 'b2',
+    cards: [{ customName: 'Astérix' }]
+  });
+  addHostDbTopUp(prev, [{ id: 'Q76', name: { en: 'Barack Obama', fr: 'Barack Obama' } }]);
+
+  const next = createNextGameSetup(prev);
+  assert.deepEqual(next.players.map((p) => p.name), ['Alice', 'Bob']);
+  assert.equal(getBlindRosterSummary(next).totalCards, 0);
+  assert.equal(getBlindRosterSummary(next).dbTopUpCount, 0);
+  assert.equal(next.config.maxPerPlayer, 4);
+  assert.equal(next.config.audience, 'fr');
+  assert.equal(next.config.turnDurationSec, 45);
 });
