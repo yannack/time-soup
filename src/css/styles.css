@@ -894,9 +894,6 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 44dvh;
-  overflow-y: auto;
-  padding-right: 2px;
 }
 
 .recap-item {
@@ -909,6 +906,20 @@ select:focus-visible {
   border: var(--border);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-sm);
+}
+
+.recap-item.buzzer-beater {
+  background: #FFF3C4;
+  box-shadow: 3px 3px 0 var(--mustard), 5px 5px 0 var(--ink);
+}
+
+.buzzer-tag {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--vermilion);
+  margin-bottom: 2px;
 }
 
 .recap-item-name {

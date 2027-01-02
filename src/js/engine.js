@@ -140,7 +140,7 @@ function buildEngineApi(state, scheduler, rng) {
       return { ok: false, error: 'not_turn_active' };
     }
     if (state.activeCard) {
-      state.turnLog.push({ card: state.activeCard, status: 'timeout' });
+      state.turnLog.push({ card: state.activeCard, status: 'timeout', wasTimeout: true });
     }
     enterRecap();
     return { ok: true };
@@ -246,14 +246,22 @@ function buildEngineApi(state, scheduler, rng) {
   }
 
   function getActorView() {
+    const turnLog = state.turnLog.map((e, index) => ({
+      index,
+      card: cloneCard(e.card),
+      status: e.status,
+      wasTimeout: Boolean(e.wasTimeout || e.status === 'timeout')
+    }));
+    // Pin any buzzer-beater (timed-out) card to the top of End-of-Turn Recap so it is never hidden below the fold
+    const recapEntries = [
+      ...turnLog.filter((e) => e.wasTimeout),
+      ...turnLog.filter((e) => !e.wasTimeout)
+    ];
     return {
       ...snapshot(),
       activeCard: state.phase === 'turn_active' ? cloneCard(state.activeCard) : null,
-      turnLog: state.turnLog.map((e, index) => ({
-        index,
-        card: cloneCard(e.card),
-        status: e.status
-      }))
+      turnLog,
+      recapEntries
     };
   }
 

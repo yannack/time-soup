@@ -139,3 +139,36 @@ test('Team mode respects startingTeamId, scores per team, handles timeExpired + 
   assert.equal(restored.snapshot().scores.t1, 0);
   assert.equal(restored.snapshot().currentTurn.teamId, 't1');
 });
+
+test('End-of-Turn Recap pins any timed-out buzzer-beater card at the top and toggling it to got_it completes the round if it was the last card', () => {
+  const engine = createGameEngine({
+    bowl: BOWL,
+    mode: 'ring',
+    players: PLAYERS,
+    rounds: DEFAULT_ROUNDS,
+    turnDurationSec: 30,
+    rng: createSeededRng(11)
+  });
+
+  engine.startTurn();
+  engine.markGotIt();
+  engine.markGotIt();
+  // 3rd (final) card is active when timer expires
+  const finalCardId = engine.getActorView().activeCard.id;
+  engine.timeExpired();
+
+  const view = engine.getActorView();
+  assert.equal(view.phase, 'turn_recap');
+  assert.equal(Array.isArray(view.recapEntries), true, 'getActorView exposes ordered recapEntries');
+  assert.equal(view.recapEntries.length, 3);
+  // Timed-out buzzer-beater card must be pinned FIRST (position 0) while preserving its original entry index
+  assert.equal(view.recapEntries[0].status, 'timeout');
+  assert.equal(view.recapEntries[0].card.id, finalCardId);
+
+  // Toggling that buzzer-beater card to got_it via its original index awards points and finishes Round 1!
+  assert.equal(engine.recapToggleCard(view.recapEntries[0].index, 'got_it').ok, true);
+  const res = engine.confirmTurnRecap();
+  assert.equal(res.ok, true);
+  assert.equal(res.gotItCount, 3);
+  assert.equal(res.phase, 'round_complete');
+});

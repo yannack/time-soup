@@ -893,7 +893,7 @@ function renderGameplay({ view, audience, showHint }) {
 
   // --- TURN RECAP ---
   if (view.phase === 'turn_recap') {
-    const log = view.turnLog || [];
+    const log = view.recapEntries || view.turnLog || [];
     return `
       ${renderTopbar({ roundBadge: badge, remainingCount: view.remainingCount })}
       <main class="screen">
@@ -906,9 +906,13 @@ function renderGameplay({ view, audience, showHint }) {
           ${log.map((entry) => {
             const disp = formatCardDisplay(entry.card, { uiLang: app.lang, audience, showHint: false });
             const nextStatus = entry.status === 'got_it' ? 'passed' : 'got_it';
+            const isBuzzer = Boolean(entry.wasTimeout || entry.status === 'timeout');
             return `
-              <button class="recap-item" data-action="game-recap-toggle" data-idx="${entry.index}" data-next="${nextStatus}">
-                <span class="recap-item-name">${esc(disp.primary)}</span>
+              <button class="recap-item ${isBuzzer ? 'buzzer-beater' : ''}" data-action="game-recap-toggle" data-idx="${entry.index}" data-next="${nextStatus}">
+                <div style="text-align:left;">
+                  ${isBuzzer ? `<div class="buzzer-tag">${esc(t(app.lang, 'buzzerBeaterLabel'))}</div>` : ''}
+                  <span class="recap-item-name">${esc(disp.primary)}</span>
+                </div>
                 <span class="recap-badge ${entry.status}">${esc(statusLabel(app.lang, entry.status))}</span>
               </button>
             `;
