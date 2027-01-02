@@ -518,39 +518,7 @@ function renderSetup() {
         </button>
       </div>
 
-      ${app.showQr && roomId ? `
-        <div class="qr-wrap">
-          <div class="setup-banner-title">${esc(t(app.lang, 'qrBannerTitle'))}</div>
-          <p class="section-sub">${esc(t(app.lang, 'scanToJoin'))}</p>
-          <div class="qr-svg">${renderQrSvg(joinUrl)}</div>
-          <span class="room-code-chip">${esc(roomId)}</span>
-          <button class="btn btn-sm" data-action="copy-join-link">${esc(t(app.lang, 'copyLink'))}</button>
-        </div>
-      ` : ''}
-
-      ${app.hostContribOpen ? renderContributorPanel({ isHostSheet: true }) : `
-        <div class="panel" style="display:flex;flex-direction:column;gap:8px;">
-          <div>
-            <div class="setup-banner-title">${esc(t(app.lang, 'contributeBannerTitle'))}</div>
-            <p class="small-note" style="margin:2px 0 0;">${esc(t(app.lang, 'contributeBannerSubtitle'))}</p>
-          </div>
-          <button class="btn btn-cobalt btn-block" data-action="open-host-contrib">${esc(t(app.lang, 'contributeHere'))}</button>
-        </div>
-      `}
-
       <div class="panel">
-        <div class="setup-banner-title" style="margin-bottom:2px;">${esc(t(app.lang, 'autoFillTitle'))}</div>
-        <p class="small-note" style="margin:0 0 10px;">${esc(t(app.lang, 'autoFillSubtitle'))}</p>
-
-        <div class="grid-4" style="margin-bottom:12px;">
-          <button class="btn btn-sm btn-mustard" data-action="host-top-up" data-count="5" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 5 }))}</button>
-          <button class="btn btn-sm btn-mustard" data-action="host-top-up" data-count="10" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 10 }))}</button>
-          <button class="btn btn-sm" data-action="host-top-up" data-count="20" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 20 }))}</button>
-          <button class="btn btn-sm" data-action="host-top-up" data-count="40" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 40 }))}</button>
-        </div>
-
-        <div class="divider" style="margin-bottom:10px;"></div>
-
         <div class="field">
           <span class="field-label">${esc(t(app.lang, 'audienceLabel'))} (${matchingDbCount})</span>
           <div class="segmented">
@@ -600,7 +568,39 @@ function renderSetup() {
           <span style="font-weight:700;font-size:0.9rem;">${esc(t(app.lang, 'showHints'))}</span>
           <input type="checkbox" ${cfg.showHint ? 'checked' : ''} data-check-cfg="showHint">
         </label>
+
+        <div class="divider" style="margin:8px 0 10px;"></div>
+
+        <div class="setup-banner-title" style="margin-bottom:2px;">${esc(t(app.lang, 'autoFillTitle'))}</div>
+        <p class="small-note" style="margin:0 0 10px;">${esc(t(app.lang, 'autoFillSubtitle'))}</p>
+
+        <div class="grid-4">
+          <button class="btn btn-sm btn-mustard" data-action="host-top-up" data-count="5" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 5 }))}</button>
+          <button class="btn btn-sm btn-mustard" data-action="host-top-up" data-count="10" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 10 }))}</button>
+          <button class="btn btn-sm" data-action="host-top-up" data-count="20" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 20 }))}</button>
+          <button class="btn btn-sm" data-action="host-top-up" data-count="40" ${matchingDbCount === 0 ? 'disabled' : ''}>${esc(t(app.lang, 'addRandomBtn', { count: 40 }))}</button>
+        </div>
       </div>
+
+      ${app.showQr && roomId ? `
+        <div class="qr-wrap">
+          <div class="setup-banner-title">${esc(t(app.lang, 'qrBannerTitle'))}</div>
+          <p class="section-sub">${esc(t(app.lang, 'scanToJoin'))}</p>
+          <div class="qr-svg">${renderQrSvg(joinUrl)}</div>
+          <span class="room-code-chip">${esc(roomId)}</span>
+          <button class="btn btn-sm" data-action="copy-join-link">${esc(t(app.lang, 'copyLink'))}</button>
+        </div>
+      ` : ''}
+
+      ${app.hostContribOpen ? renderContributorPanel({ isHostSheet: true }) : `
+        <div class="panel" style="display:flex;flex-direction:column;gap:8px;">
+          <div>
+            <div class="setup-banner-title">${esc(t(app.lang, 'contributeBannerTitle'))}</div>
+            <p class="small-note" style="margin:2px 0 0;">${esc(t(app.lang, 'contributeBannerSubtitle'))}</p>
+          </div>
+          <button class="btn btn-cobalt btn-block" data-action="open-host-contrib">${esc(t(app.lang, 'contributeHere'))}</button>
+        </div>
+      `}
 
       <div class="panel">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;">

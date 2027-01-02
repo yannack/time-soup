@@ -164,7 +164,7 @@ export const TRANSLATIONS = {
     inPotShort: 'cartes',
     cappedAt: 'max {cap}',
     autoFillTitle: 'Remplir avec des noms au hasard',
-    autoFillSubtitle: 'Ajoute secrètement des noms correspondant aux filtres ci-dessous :',
+    autoFillSubtitle: 'Ajoute secrètement des noms correspondant aux filtres ci-dessus :',
     addRandomBtn: '+{count} noms',
     autoFilledToast: '+{count} noms ajoutés au hasard',
     autoFillBadge: 'Auto +{count}',

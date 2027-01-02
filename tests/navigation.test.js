@@ -140,3 +140,23 @@ test('createHistorySync seeds baseline state on boot, pops silently on in-app cl
   assert.equal(backCalls, 1);
   assert.equal(syncCtrl.getDepth(), 0);
 });
+
+test('setup screen renders Country/Age/Familiarity filters before Auto-fill, QR, and Contribute-your-own sections', () => {
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/js/app.js'), 'utf8');
+  const setupFnStart = appSrc.indexOf('function renderSetup()');
+  const setupFnEnd = appSrc.indexOf('function renderRules()', setupFnStart);
+  assert.ok(setupFnStart !== -1 && setupFnEnd > setupFnStart, 'renderSetup() should exist');
+
+  const setupBody = appSrc.slice(setupFnStart, setupFnEnd);
+  const idxAudience = setupBody.indexOf("'audienceLabel'");
+  const idxAge = setupBody.indexOf("'ageLabel'");
+  const idxDiff = setupBody.indexOf("'difficultyLabel'");
+  const idxAutoFill = setupBody.indexOf("'autoFillTitle'");
+  const idxQr = setupBody.indexOf("'qrBannerTitle'");
+  const idxContrib = setupBody.indexOf("'contributeBannerTitle'");
+
+  assert.ok(idxAudience > 0 && idxAge > idxAudience && idxDiff > idxAge, 'filters appear in order');
+  assert.ok(idxDiff < idxAutoFill, 'filters must appear before Auto-fill random buttons');
+  assert.ok(idxDiff < idxQr, 'filters must appear before QR friend-invite card');
+  assert.ok(idxDiff < idxContrib, 'filters must appear before Contribute-your-own card');
+});
